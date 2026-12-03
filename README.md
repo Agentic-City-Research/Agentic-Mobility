@@ -2,7 +2,7 @@
 
 <h1>Agentic Mobility</h1>
 
-<p><strong>Exploring AI Agents and Emergent Dynamics in Mobility Systems</strong></p>
+<p><strong>Exploring how individual AI decisions shape collective mobility.</strong></p>
 
 
 <p>
@@ -10,7 +10,7 @@
   <a href="LICENSE"><img src="https://img.shields.io/badge/License-GPL--2.0-blue?style=flat" alt="License: GPL-2.0"></a>
 </p>
 
-Part of [AgenticCity](https://github.com/Agentic-City-Research), exploring AI agents and interconnected urban systems.
+Part of [AgenticCity](https://github.com/Agentic-City-Research), AgenticMobility is an open-source research platform for studying how AI travelers adapt over time, interact through shared traffic networks, and collectively shape mobility patterns.
 
 [📚 Paper](https://arxiv.org/abs/2611.01918) · [🚀 Quickstart](#quickstart) · [🧪 Experiments](#experiments) · [📖 Documentation](#documentation) · [ 🤔 Discussions](https://github.com/Agentic-City-Research/Agentic-Mobility/discussions) · [🤝 Contributing](#community--contributing)
 
