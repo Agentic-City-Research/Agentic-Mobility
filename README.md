@@ -1,44 +1,23 @@
 <div align="center">
 
-<h1>Agentic Mobility</h1>
+<h1>AgenticMobility</h1>
 
 <p><strong>Exploring how individual AI decisions shape collective mobility.</strong></p>
 
-
 <p>
+  <a href="https://arxiv.org/abs/2611.01918"><img src="https://img.shields.io/badge/arXiv-2611.01918-b31b1b?style=flat" alt="arXiv:2611.01918"></a>
   <a href="#quickstart"><img src="https://img.shields.io/badge/Java-25-blue?style=flat" alt="Requires Java 25"></a>
+  <a href="https://www.matsim.org/"><img src="https://img.shields.io/badge/Simulator-MATSim-orange?style=flat" alt="Powered by MATSim"></a>
   <a href="LICENSE"><img src="https://img.shields.io/badge/License-GPL--2.0-blue?style=flat" alt="License: GPL-2.0"></a>
 </p>
 
-Part of [AgenticCity](https://github.com/Agentic-City-Research), AgenticMobility is an open-source research platform for studying how AI travelers adapt over time, interact through shared traffic networks, and collectively shape mobility patterns.
+Part of [AgenticCity](https://github.com/Agentic-City-Research), **AgenticMobility** is an open-source research platform coupling LLM agents with MATSim to study how AI travelers adapt over time, interact through shared traffic networks, respond to pricing and information, and collectively shape mobility patterns.
 
-[📚 Paper](https://arxiv.org/abs/2611.01918) · [🚀 Quickstart](#quickstart) · [🧪 Experiments](#experiments) · [📖 Documentation](#documentation) · [ 🤔 Discussions](https://github.com/Agentic-City-Research/Agentic-Mobility/discussions) · [🤝 Contributing](#community--contributing)
+[📚 Paper](https://arxiv.org/abs/2611.01918) · [🔬 Mobility Dynamics](#exploring-mobility-dynamics) · [🧩 How It Works](#how-it-works) · [🚀 Quickstart](#quickstart) · [🧪 Benchmarks](#experiments) · [📖 Docs](#documentation) · [💬 Discussions](https://github.com/Agentic-City-Research/Agentic-Mobility/discussions)
 
 </div>
 
-
-<a id="overview"></a>
-
-## 🧩 Overview 
-
-Agentic Mobility is a research platform for studying AI agents and collective dynamics in mobility systems. Traveler agents select routes and departure times; optional pricing policies change travel incentives. MATSim executes these decisions in a shared traffic environment, where one agent's choices can affect conditions experienced by others.
-![AgenticMobility framework](docs/assets/agenticmobility_framework_siouxfalls.svg)
-### 🔄 Daily simulation cycle
-
-Each simulation day connects decisions, traffic execution, and feedback. Agents receive information permitted by their configuration; reflection and pricing updates follow configurable schedules. LLMs control selected target trips, while other trips follow MATSim behavior. Model weights remain fixed during the simulation.
-
-The platform supports MATSim agents, constrained MNL, and LLM traveler agents, with no tolls or an LLM pricing manager. See [Methods & protocols](docs/methods-and-protocols.md) for information access, decision constraints, reflection, and policy execution.
-
-<a id="research-questions"></a>
-## 🎯 What you can study 
-
-| Research task         | What you can vary                     | What you can inspect                          |
-| :-------------------- | :------------------------------------ | :-------------------------------------------- |
-| 🗳️ Traveler decisions    | MATSim, MNL, or LLM decision policies | Routes, departure times, and arrival outcomes |
-| ℹ️ Information access    | Access to current toll announcements  | Route use, payments, and individual traces    |
-| 💰 Pricing interventions | No tolls or an LLM pricing manager    | Individual and system-level outcomes          |
-
-Explore the [experiment guide](docs/experiments-and-evaluation.md) for configurations, evaluation, and run records. Information-access effects and causal interactions between traveler and pricing agents remain open research questions.
+---
 
 ## 🎬 See it in action
 
@@ -75,28 +54,42 @@ In the [five-configuration experiment](#experiments), compare **MATSim agents**,
 
 </details>
 
+---
+
+<a id="how-it-works"></a>
+## 🧩 How It Works
+
+Each simulated day closes a logged loop connecting **bounded observation → structured decision & validation → MATSim QSim execution → personal & system feedback**. Model weights remain fixed during simulation; LLMs control selected target trips while non-target trips follow MATSim behavior.
+
+![AgenticMobility framework](docs/assets/agenticmobility_framework_siouxfalls.svg)
+
+| Dimension | What you can configure | What you can audit & inspect |
+| :--- | :--- | :--- |
+| 🗳️ **Traveler policies** | Native MATSim, constrained MNL, rule baselines, or LLM travelers | Chosen vs. executed routes, departure slots, rationales, and arrival outcomes |
+| 🧠 **Memory & profiles** | Synthetic income/risk/punctuality profiles, factual history window, reflection schedule | Continuous day-to-day summaries, prompt hashes, and semantic consistency |
+| ℹ️ **Information access** | Announcement visibility (`informed` vs. `uninformed`), static vs. personal estimates | Exact pre-departure context logs, tolled-link use, and payment receipts |
+| 💰 **Pricing & replay** | No tolls or periodic LLM pricing manager; single-day counterfactual QSim replay | Link delay, pre-network entry queues, background spillovers, and unilateral gains |
+
+See [Methods & protocols](docs/methods-and-protocols.md) and [Agent prompts](docs/agent-prompts.md) for formal constraints, validation/repair rules, and exact prompt schemas.
+
+---
+
 <a id="quickstart"></a>
-## 🚀 Quickstart 
+## 🚀 Quickstart
 
-**Requirements:** Git and JDK 25 (`java` and `javac` on your PATH). The Maven Wrapper downloads build dependencies on first use. MATSim runs on CPU; LLM experiments also need a Chat Completions-compatible model service.
+**Requirements:** Git and JDK 25 (`java` and `javac` on your `PATH`). The Maven Wrapper downloads build dependencies automatically. MATSim runs on CPU; LLM runs require any OpenAI Chat Completions–compatible API endpoint.
 
-### 1. Download and build
-
-Open a terminal in the folder where you want to keep the project:
+### 1. Clone and build
 
 ```bash
 git clone https://github.com/Agentic-City-Research/Agentic-Mobility.git
 cd Agentic-Mobility
-sh ./mvnw -B clean package
+sh ./mvnw -B clean package    # Windows PowerShell: .\mvnw.cmd -B clean package
 ```
 
-On **Windows PowerShell**, replace the last line with `.\mvnw.cmd -B clean package`.
+This builds `matsim-example-project-0.0.1-SNAPSHOT.jar`. Run the commands below from the repository root.
 
-The build creates `matsim-example-project-0.0.1-SNAPSHOT.jar`. Run the remaining commands from this project folder.
-
-### 2. Run example without LLM
-
-Check your installation with **100 people over two simulation days**, without model API calls.
+### 2. Verify installation without an LLM (100 people, 2 days)
 
 ```bash
 java -Xmx4g -cp matsim-example-project-0.0.1-SNAPSHOT.jar org.matsim.agentic.MorningExperiment \
@@ -108,7 +101,7 @@ java -Xmx4g -cp matsim-example-project-0.0.1-SNAPSHOT.jar org.matsim.agentic.Mor
 ```
 
 <details>
-<summary>Windows PowerShell</summary>
+<summary>Windows PowerShell command</summary>
 
 ```powershell
 java -Xmx4g -cp matsim-example-project-0.0.1-SNAPSHOT.jar org.matsim.agentic.MorningExperiment `
@@ -121,15 +114,9 @@ java -Xmx4g -cp matsim-example-project-0.0.1-SNAPSHOT.jar org.matsim.agentic.Mor
 
 </details>
 
-Open `morning/status.json` in the output folder printed by the console (normally `output/quickstart`). A successful run reports `complete: true`, `daysCompleted: 2`, and `integrityVerified: true`.
+Check `output/quickstart/morning/status.json` for `complete: true`, `daysCompleted: 2`, and `integrityVerified: true`. For research-scale runs, see [sampling and capacity guidance](docs/scenarios-and-data.md#sampling-and-capacity).
 
-This is an installation check; for research runs, follow the [sampling and capacity guidance](docs/scenarios-and-data.md#sampling-and-capacity).
-
-### 3. Run AgenticMobility
-
-Set your model service's API root, model ID, and key in the same terminal, replacing the placeholders below. See [API setup](docs/getting-started.md#5-connect-an-existing-model-service) for connection details.
-
-**Bash (Linux/macOS)**
+### 3. Run your first LLM traveler simulation (3 LLM travelers, 7 days)
 
 ```bash
 export AGENTIC_BASE_URL='https://YOUR_API_HOST/v1'
@@ -146,7 +133,7 @@ java -Xmx8g -cp matsim-example-project-0.0.1-SNAPSHOT.jar org.matsim.agentic.Mor
 ```
 
 <details>
-<summary>Windows PowerShell</summary>
+<summary>Windows PowerShell command</summary>
 
 ```powershell
 $env:AGENTIC_BASE_URL = 'https://YOUR_API_HOST/v1'
@@ -164,9 +151,9 @@ java -Xmx8g -cp matsim-example-project-0.0.1-SNAPSHOT.jar org.matsim.agentic.Mor
 
 </details>
 
-This runs **seven days**, with LLMs controlling the eligible target trips of **three people** in a **10% population sample**. Check `morning/status.json` for completion with `daysCompleted: 7`. The same folder contains choices in `decisions.jsonl.gz` and realized trips in `trips.jsonl.gz`.
+Inspect accepted choices in `morning/decisions.jsonl.gz` and realized trips in `morning/trips.jsonl.gz`.
+[API setup →](docs/getting-started.md#5-connect-an-existing-model-service) · [Outputs & evaluation →](docs/usage-guide.md#outputs-and-evaluation) · [Troubleshooting →](docs/getting-started.md#troubleshooting)
 
-[Inspect agent decisions and outcomes →](docs/usage-guide.md#outputs-and-evaluation) · [More experiment configurations →](docs/experiments-and-evaluation.md) · [Troubleshooting →](docs/getting-started.md#troubleshooting)
 
 <a id="experiments"></a>
 ## 🧪 Experiments 
