@@ -1,6 +1,6 @@
 # Scenarios & data
 
-[Documentation](README.md) · [Getting started](getting-started.md) · [Methods & protocols](methods-and-protocols.md) · [Experiments & evaluation](experiments-and-evaluation.md)
+[Documentation](../README.md) · [Getting started](quickstart.md) · [Methods & protocols](../architecture/methods-and-protocols.md) · [Experiments & evaluation](../experiments/design-and-evaluation.md)
 
 The reference implementation uses an **enriched Sioux Falls car-traffic scenario** with full-day activity chains, facilities, and native MATSim background traffic. This guide describes the distributed files, their provenance, population/capacity settings, and the inputs needed for an extension.
 
@@ -12,9 +12,9 @@ The project's provenance record identifies the public input lineage as:
 
 > Golan Ben-Dor. *Souix Falls 2014, Car Traffic with Doubled Population (Input for k = 1)*. Mendeley Data, version 3, 2020-01-20. DOI: [10.17632/2332kg48c8.3](https://data.mendeley.com/datasets/2332kg48c8/3).
 
-The underlying enriched-scenario research is Chakirov and Fourie (2014), *Enriched Sioux Falls Scenario with Dynamic and Disaggregate Demand*. See the [MATSim scenario description](https://matsim.org/gallery/sioux-falls/) and the repository's [third-party record](../THIRD_PARTY.md).
+The underlying enriched-scenario research is Chakirov and Fourie (2014), *Enriched Sioux Falls Scenario with Dynamic and Disaggregate Demand*. See the [MATSim scenario description](https://matsim.org/gallery/sioux-falls/) and the repository's [third-party record](../../THIRD_PARTY.md).
 
-The input lineage is documented under CC BY 4.0. Keep author/source attribution, the license link, and modification notes with redistributed derived data. Project source code and Maven Wrapper retain their separately documented licenses; see [LICENSE](../LICENSE), [LICENSES](../LICENSES), and [THIRD_PARTY.md](../THIRD_PARTY.md).
+The input lineage is documented under CC BY 4.0. Keep author/source attribution, the license link, and modification notes with redistributed derived data. Project source code and Maven Wrapper retain their separately documented licenses; see [LICENSE](../../LICENSE), [LICENSES](../../LICENSES), and [THIRD_PARTY.md](../../THIRD_PARTY.md).
 
 The repository identifies its distributed files by SHA-256. These hashes establish which local files were used; they do not claim a new byte-for-byte verification against a fresh upstream download.
 
@@ -22,12 +22,12 @@ The repository identifies its distributed files by SHA-256. These hashes establi
 
 | File | Role |
 | :--- | :--- |
-| [`scenarios/SiouxFalls-public/config.xml`](../scenarios/SiouxFalls-public/config.xml) | Current full-day MATSim 2026 configuration. |
-| [`Siouxfalls_network_Car.xml.gz`](../scenarios/Souix%20Falls%202014/Siouxfalls_network_Car.xml.gz) | Directed car network. |
-| [`Siouxfalls_facilities.xml.gz`](../scenarios/Souix%20Falls%202014/Siouxfalls_facilities.xml.gz) | Activity facilities and their spatial/activity information. |
-| [`Siouxfalls_population_100pct.xml.gz`](../scenarios/Souix%20Falls%202014/Siouxfalls_population_100pct.xml.gz) | Restored original-demand population. |
-| [`Siouxfalls_population_200pct.xml.gz`](../scenarios/Souix%20Falls%202014/Siouxfalls_population_200pct.xml.gz) | Published doubled-demand population lineage. |
-| [`Siouxfalls_config.xml.orig`](../scenarios/Souix%20Falls%202014/Siouxfalls_config.xml.orig) | Historical configuration reference; use the current public configuration for the current interface. |
+| [`scenarios/SiouxFalls-public/config.xml`](../../scenarios/SiouxFalls-public/config.xml) | Current full-day MATSim 2026 configuration. |
+| [`Siouxfalls_network_Car.xml.gz`](../../scenarios/Souix%20Falls%202014/Siouxfalls_network_Car.xml.gz) | Directed car network. |
+| [`Siouxfalls_facilities.xml.gz`](../../scenarios/Souix%20Falls%202014/Siouxfalls_facilities.xml.gz) | Activity facilities and their spatial/activity information. |
+| [`Siouxfalls_population_100pct.xml.gz`](../../scenarios/Souix%20Falls%202014/Siouxfalls_population_100pct.xml.gz) | Restored original-demand population. |
+| [`Siouxfalls_population_200pct.xml.gz`](../../scenarios/Souix%20Falls%202014/Siouxfalls_population_200pct.xml.gz) | Published doubled-demand population lineage. |
+| [`Siouxfalls_config.xml.orig`](../../scenarios/Souix%20Falls%202014/Siouxfalls_config.xml.orig) | Historical configuration reference; use the current public configuration for the current interface. |
 
 The source directory is spelled **`Souix Falls 2014`**. Preserve this exact directory name and its spaces when using the supplied configuration. JSON fixed-policy files and replay settings are project experiment inputs, not upstream validated policy recommendations.
 
@@ -43,7 +43,7 @@ Counts below were read directly from the distributed compressed XML files on 202
 | People in the 100pct population | 84,110 |
 | People in the 200pct population | 168,220 |
 
-File sizes and complete SHA-256 values are maintained in [THIRD_PARTY.md](../THIRD_PARTY.md#input-checksums).
+File sizes and complete SHA-256 values are maintained in [THIRD_PARTY.md](../../THIRD_PARTY.md#input-checksums).
 
 
 ## Current execution configuration
@@ -110,7 +110,7 @@ Population sampling, target eligibility, and LLM control are separate selection 
 
 The original destination activity start determines default eligibility. The actual later start or arrival cannot change cohort membership. A controlled person can contribute multiple target trips.
 
-For route-candidate filtering, departure-grid defaults, and information boundaries, see [Methods & protocols](methods-and-protocols.md#joint-route-and-departure-time-actions).
+For route-candidate filtering, departure-grid defaults, and information boundaries, see [Methods & protocols](../architecture/methods-and-protocols.md#joint-route-and-departure-time-actions).
 
 Preparation exports data used to identify or reuse these inputs:
 
@@ -180,7 +180,7 @@ sha256sum 'scenarios/Souix Falls 2014/Siouxfalls_network_Car.xml.gz'
 sha256sum 'scenarios/Souix Falls 2014/Siouxfalls_population_100pct.xml.gz'
 ```
 
-Compare these with [THIRD_PARTY.md](../THIRD_PARTY.md) and the actual run manifest. Preserve imported candidate/profile and policy hashes as well as the base scenario hashes. The same route ID or population count is not sufficient to identify identical inputs.
+Compare these with [THIRD_PARTY.md](../../THIRD_PARTY.md) and the actual run manifest. Preserve imported candidate/profile and policy hashes as well as the base scenario hashes. The same route ID or population count is not sufficient to identify identical inputs.
 
 ## Extending a scenario
 

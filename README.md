@@ -30,7 +30,7 @@ In the [five-configuration experiment](#experiments), compare **MATSim agents**,
 **Final day — simulation Day 100**
 
 <p align="center">
-  <img src="docs/assets/Day100.gif"
+  <img src="docs/assets/figures/Day100.gif"
        alt="Traffic replay on simulation Day 100: comparison of three configurations"
        width="80%">
 </p>
@@ -41,16 +41,16 @@ In the [five-configuration experiment](#experiments), compare **MATSim agents**,
 #### Initial snapshot — simulation Day 1
 
 <p align="center">
-  <img src="docs/assets/Day1.gif"
+  <img src="docs/assets/figures/Day1.gif"
        alt="Traffic replay on simulation Day 1: comparison of three configurations"
        width="80%">
 </p>
 
-#### Intermediate snapshot — simulation Day 50
+#### Intermediate snapshot — simulation Day 51
 
 <p align="center">
-  <img src="docs/assets/Day50.gif"
-       alt="Traffic replay on simulation Day 50: comparison of three configurations"
+  <img src="docs/assets/figures/Day50.gif"
+       alt="Traffic replay on simulation Day 51: comparison of three configurations"
        width="80%">
 </p>
 
@@ -63,7 +63,7 @@ In the [five-configuration experiment](#experiments), compare **MATSim agents**,
 
 Each simulated day closes a logged loop connecting **bounded observation → structured decision & validation → MATSim QSim execution → personal & system feedback**. Model weights remain fixed during simulation; LLMs control selected target trips while non-target trips follow MATSim behavior.
 
-![AgenticMobility framework](docs/assets/agenticmobility_framework_siouxfalls.svg)
+![AgenticMobility framework](docs/assets/framework/agenticmobility_framework_siouxfalls.svg)
 
 | Dimension | What you can configure | What you can audit & inspect |
 | :--- | :--- | :--- |
@@ -72,7 +72,7 @@ Each simulated day closes a logged loop connecting **bounded observation → str
 | ℹ️ **Information access** | Announcement visibility (`informed` vs. `uninformed`), static vs. personal estimates | Exact pre-departure context logs, tolled-link use, and payment receipts |
 | 💰 **Pricing & replay** | No tolls or periodic LLM pricing manager; single-day counterfactual QSim replay | Link delay, pre-network entry queues, background spillovers, and unilateral gains |
 
-See [Methods & protocols](docs/methods-and-protocols.md) and [Agent prompts](docs/agent-prompts.md) for formal constraints, validation/repair rules, and exact prompt schemas.
+See [Methods & protocols](docs/architecture/methods-and-protocols.md) and [Agent prompts](docs/architecture/agent-prompts.md) for formal constraints, validation/repair rules, and exact prompt schemas.
 
 ---
 
@@ -116,7 +116,7 @@ java -Xmx4g -cp matsim-example-project-0.0.1-SNAPSHOT.jar org.matsim.agentic.Mor
 
 </details>
 
-Check `output/quickstart/morning/status.json` for `complete: true`, `daysCompleted: 2`, and `integrityVerified: true`. For research-scale runs, see [sampling and capacity guidance](docs/scenarios-and-data.md#sampling-and-capacity).
+Check `output/quickstart/morning/status.json` for `complete: true`, `daysCompleted: 2`, and `integrityVerified: true`. For research-scale runs, see [sampling and capacity guidance](docs/guides/scenarios-and-data.md#sampling-and-capacity).
 
 ### 3. Run your first LLM traveler simulation (3 LLM travelers, 7 days)
 
@@ -154,17 +154,17 @@ java -Xmx8g -cp matsim-example-project-0.0.1-SNAPSHOT.jar org.matsim.agentic.Mor
 </details>
 
 Inspect accepted choices in `morning/decisions.jsonl.gz` and realized trips in `morning/trips.jsonl.gz`.
-[API setup →](docs/getting-started.md#5-connect-an-existing-model-service) · [Outputs & evaluation →](docs/usage-guide.md#outputs-and-evaluation) · [Troubleshooting →](docs/getting-started.md#troubleshooting)
+[API setup →](docs/guides/quickstart.md#5-connect-an-existing-model-service) · [Outputs & evaluation →](docs/guides/operating-guide.md#outputs-and-evaluation) · [Troubleshooting →](docs/guides/quickstart.md#troubleshooting)
 
 
 <a id="experiments"></a>
-## 🧪 Experiments 
+## 🧪 Experiments
 
 The following historical experiment connects individual decisions with outcomes across a shared mobility system.
 
 ### Five configurations over 100 simulation days
 
-**Historical results:** these figures describe the recorded experiment builds and settings. Consult the [experiment record](docs/assets/data/seed268/seed268-experiments.md) for reproduction.
+**Historical results:** these figures describe the recorded experiment builds and settings. Consult the [experiment record](docs/experiments/archives/seed268-paper/README.md) for reproduction.
 
 We compare five configurations of the enriched Sioux Falls scenario over **Days 1–100**, using **simulation seed 268**. All share the same scenario inputs, sampled population and target-trip cohort. Constrained MNL and both LLM traveler configurations share fixed route and departure-time options. Traveler agents use `qwen3.5-9b`; pricing agents use `deepseek-flash`.
 
@@ -174,9 +174,9 @@ We compare five configurations of the enriched Sioux Falls scenario over **Days 
 | Constrained MNL | MNL over fixed route–departure options | None |
 | LLM traveler agents | LLM route–departure choices | None |
 | Manager | MATSim replanning | Enabled; tolls from simulation Day 21 |
-| Joint | LLM route–departure choices | Enabled; tolls from simulation Day 21 |
+| Joint | LLM route–departure choices | Enabled; positive tolls from simulation Day 51 |
 
-For the MNL configuration implementation, see [MNL setup](docs/mnl-joint.md).
+For the MNL configuration implementation, see [MNL setup](docs/architecture/baselines.md).
 
 ### Individual and system outcomes
 
@@ -195,9 +195,9 @@ All-day car time is normalized to min/person by dividing the daily person-hours 
 Daily means cover **11,793 target trips**, including **11,332 work trips with arrival deadlines**, and **33,644 all-day car legs** across **16,822 people**.
 All car legs completed, with no stuck agents. Car time includes waiting before network entry; target trips cover multiple activity purposes. Contrasts use unrounded means.
 
-[![Five configurations: mobility outcomes over Days 1–100](docs/pic/outcomes.png)](docs/pic/outcomes.svg)
+[![Five configurations: mobility outcomes over Days 1–100](docs/assets/figures/outcomes.png)](docs/assets/figures/outcomes.svg)
 
-Thin lines show daily values; thick lines show trailing seven-day means. Positive tolls begin on simulation Day 21 for Manager and Joint; a review occurs on Day 81 and MATSim route/time innovation stops on Day 91. Existing-plan selection continues after the cutoff. The original figure axis uses zero-based log days; add 1 to obtain the simulation day.
+Thin lines show daily values; thick lines show trailing seven-day means. Positive tolls begin on simulation Day 21 for Manager and Day 51 for Joint. A review occurs on Day 81 and MATSim route/time innovation stops on Day 91. Existing-plan selection continues after the cutoff. The original figure axis uses zero-based log days; add 1 to obtain the simulation day.
 
 Compared with LLM traveler agents alone, **Joint has 6.63% shorter target-trip time and 1.87 percentage points less work lateness, alongside 14.62% more all-day car time**.
 
@@ -233,7 +233,7 @@ Both choices were executed as recorded. Shared conditions also varied between da
 <details>
 <summary>Joint: trying different routes after delays</summary>
 
-Traveler `20336_4` keeps the original **07:49:58** departure across simulation Days **22–27**, with a **09:00** arrival target. The traveler belongs to the uninformed group. This sequence precedes Joint toll activation.
+Traveler `20336_4` keeps the original **07:49:58** departure across simulation Days **22–27**, with a **09:00** arrival target. The traveler belongs to the uninformed group. This sequence precedes positive Joint charging.
 
 | Simulation day | Route | Car time (min:sec) | Destination arrival | Arrival status |
 | :--- | :--- | ---: | :--- | :--- |
@@ -250,7 +250,7 @@ All six selected routes and departure times match execution. Simulation Day 27's
 
 </details>
 
-[Case records and execution checks →](docs/assets/data/seed268/seed268-individual-cases.md)
+[Case records and execution checks →](docs/experiments/archives/seed268-paper/individual-cases.md)
 
 ### Current toll information and route choice
 
@@ -267,7 +267,7 @@ In Joint, **5,897 travelers receive current toll announcements and 5,896 do not*
 | Target car time, Days 51–100 (min/trip) | 17.02 | 15.17 |
 | Work late-arrival rate, Days 51–100 | 3.81% | 2.50% |
 
-[![Use of subsequently tolled links by information group, in Joint and the no-toll traveler configuration](docs/pic/information_route_response.png)](docs/pic/information_route_response.svg)
+[![Use of subsequently tolled links by information group, in Joint and the no-toll traveler configuration](docs/assets/figures/information_route_response.png)](docs/assets/figures/information_route_response.svg)
 
 Links are identified retrospectively before charging and in the no-toll comparison. Payments include zero-payment trips. The original figure uses zero-based log days, so its Day 50 is simulation Day 51. Group time differences already exist before charging; these observations do not isolate a toll-information treatment effect.
 
@@ -275,30 +275,30 @@ Links are identified retrospectively before charging and in the no-toll comparis
 
 **Interpretation.** The main comparison contains one run per configuration. MNL uses uncalibrated homogeneous parameters, and some executable builds differ. Shared traffic and pre-existing differences limit causal attribution and claims of traveler–pricing synergy.
 
-**[Experiment settings, data, behavioral results and validation →](docs/assets/data/seed268/seed268-experiments.md)**
+**[Experiment settings, data, and validation →](docs/experiments/archives/seed268-paper/README.md)** · **[Mechanisms, stability, and single-traveler QSim replay →](docs/experiments/mechanism-and-replay.md)**
 
 
 <br>
 
 <a id="documentation"></a>
-## 📖 Documentation 
+## 📖 Documentation
 
-New to the project? Start with [Getting started](docs/getting-started.md). For research experiments, check the scenario and sampling settings, review the methods, then use the experiment guide to configure and record your runs.
+Start at the [documentation index](docs/README.md) for a path tailored to new users, researchers, or reproducers.
 
 | I want to… | Read | What it covers |
 | :--- | :--- | :--- |
-| Install and run my first simulation | [Getting started](docs/getting-started.md) | Requirements, diagnostic baseline, model API setup, and troubleshooting |
-| Choose data and set the simulation scale | [Scenarios & data](docs/scenarios-and-data.md) | Scenario inputs, data provenance, population sampling, and road capacity |
-| Understand how the agents work | [Methods & protocols](docs/methods-and-protocols.md) | Agent roles, information access, decisions, memory, and pricing |
-| Inspect agent prompts | [Agent prompts](docs/agent-prompts.md) | System prompts, dynamic inputs, and request logs |
-| Design and evaluate an experiment | [Experiments & evaluation](docs/experiments-and-evaluation.md) | Configuration templates, baselines, request budgets, and run records |
-| Inspect the five-configuration experiment | [Experiment record](docs/assets/data/seed268/seed268-experiments.md) | Settings, results, provenance, and available data |
-| Inspect earlier exploratory results | [Reported experiments](docs/reported-experiments.md) | Separate earlier comparisons, model settings, and aggregate data |
-| Find detailed operating instructions | [Operating guide](docs/usage-guide.md) | Execution options, deployment, outputs, and troubleshooting |
+| Install and run my first simulation | [Quickstart](docs/guides/quickstart.md) | Requirements, diagnostic baseline, model API setup, and troubleshooting |
+| Choose data and set the simulation scale | [Scenarios & data](docs/guides/scenarios-and-data.md) | Scenario inputs, data provenance, population sampling, and road capacity |
+| Understand how the agents work | [Methods & protocols](docs/architecture/methods-and-protocols.md) | Agent roles, information access, decisions, memory, and pricing |
+| Inspect agent prompts | [Agent prompts](docs/architecture/agent-prompts.md) | System prompts, dynamic inputs, and request logs |
+| Design and evaluate an experiment | [Experiments & evaluation](docs/experiments/design-and-evaluation.md) | Configuration templates, baselines, request budgets, and run records |
+| Inspect the five-configuration experiment | [Experiment record](docs/experiments/archives/seed268-paper/README.md) | Settings, results, provenance, and available data |
+| Inspect archived evidence | [Experiment archives](docs/experiments/archives/README.md) | Run settings, data, and provenance |
+| Find detailed operating instructions | [Operating guide](docs/guides/operating-guide.md) | Execution options, deployment, outputs, and troubleshooting |
 
 <a id="community--contributing"></a>
 
-## 🤝 Community & Contributing 
+## 🤝 Community & Contributing
 
 AgenticMobility is an open research platform for exploring how
 AI agents interact with mobility systems. We welcome researchers,
