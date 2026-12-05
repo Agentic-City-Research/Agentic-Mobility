@@ -16,6 +16,8 @@ public final class MorningReplay implements Callable<Integer> {
     @Mixin MorningModelOptions options = new MorningModelOptions();
     @Option(names = "--orders", split = ",", defaultValue = "original,reverse") List<String> orders;
     @Option(names = "--order-seed", defaultValue = "0") long orderSeed;
+    @Option(names = "--departure-order", defaultValue = "ascending", description = "ascending | descending | shuffle; traveler prompt only") String departureOrder = "ascending";
+    @Option(names = "--departure-order-seed", defaultValue = "0") long departureOrderSeed;
     @Option(names = "--repetitions", defaultValue = "1") int repetitions;
     @Option(names = "--limit", defaultValue = "100") int limit;
     @Option(names = "--repair-attempts", defaultValue = "3") int outputAttempts;
@@ -35,6 +37,7 @@ public final class MorningReplay implements Callable<Integer> {
                 || !Set.of("original", "reverse", "shuffle").containsAll(orders))
             throw new IllegalArgumentException("Invalid replay parameters");
         if (Files.exists(output)) throw new IllegalArgumentException("Replay output already exists; choose a new directory");
+        var renderer = new MorningPromptRenderer(departureOrder, departureOrderSeed);
         List<Model> models = models();
         if (models.stream().map(m -> m.config.reasonMaxChars).distinct().count() != 1)
             throw new IllegalArgumentException("All replay models must use the same reasonMaxChars to keep the system prompt identical");
@@ -58,11 +61,14 @@ public final class MorningReplay implements Callable<Integer> {
         int contextsCompleted = 0;
         try (var root = new OutputWriter(output, true)) {
             var manifest = new LinkedHashMap<String, Object>();
-            manifest.put("schemaVersion", 1); manifest.put("templateVersion", MorningPromptRenderer.VERSION);
+            var versions = contexts.stream().map(MorningPromptRenderer::version).distinct().toList();
+            manifest.put("schemaVersion", 1); manifest.put("templateVersion", versions.size() == 1 ? versions.getFirst() : "mixed");
+            if (versions.size() > 1) manifest.put("templateVersions", versions);
             manifest.put("outputContractVersion", MorningOutputContract.VERSION);
             manifest.put("input", input.toAbsolutePath().toString());
             manifest.put("sourceContextsHash", MorningPromptRenderer.hash(Json.write(contexts)));
             manifest.put("contexts", contexts.size()); manifest.put("orders", orders); manifest.put("orderSeed", orderSeed);
+            manifest.put("departurePresentation", Map.of("order", departureOrder, "seed", departureOrderSeed));
             manifest.put("repetitions", repetitions); manifest.put("mock", mock); manifest.put("memoryUpdated", false);
             manifest.put("trafficSimulated", false); manifest.put("maxRequests", maxRequests);
             manifest.put("models", models.stream().map(m -> Map.of("id", m.id, "settings", m.config.publicModelSettings())).toList());
@@ -99,8 +105,8 @@ public final class MorningReplay implements Callable<Integer> {
                                 }
                             };
                             // One adapter per context retains exactly the same renderer and output validation.
-                            var policy = new MorningLlmPolicy(bounded, run.writer, outputAttempts, 0,
-                                    models.getFirst().config.reasonMaxChars, settingsForRun(run, models));
+                            var policy = new MorningLlmPolicy(bounded, run.writer, outputAttempts,
+                                    models.getFirst().config.reasonMaxChars, settingsForRun(run, models), new MorningRequestBudget(0), renderer);
                             var decision = policy.choose(ordered);
                             result.put("routeId", decision.routeId()); result.put("reason", decision.reason()); result.put("valid", true);
                             result.put("departureSeconds", decision.departureSeconds());

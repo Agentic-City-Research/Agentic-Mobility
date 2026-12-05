@@ -12,7 +12,6 @@ import org.matsim.core.population.io.PopulationReader;
 import org.matsim.core.population.routes.NetworkRoute;
 import org.matsim.core.router.TripStructureUtils;
 import org.matsim.core.scenario.ScenarioUtils;
-import org.matsim.core.trafficmonitoring.TravelTimeCalculator;
 import picocli.CommandLine;
 
 import java.nio.file.*;
@@ -67,10 +66,9 @@ class MorningHybridTest {
         var settings = new MorningExperiment(); settings.mode = "hybrid"; settings.policyName = "mock";
         settings.nativeTimeMutation = false;
         var observations = new MorningObservations(scenario.getNetwork(), cohort, 23400, 39600);
-        var times = new TravelTimeCalculator(scenario.getNetwork(), scenario.getConfig().travelTimeCalculator());
         var loop = new MorningLoop(scenario, settings, cohort,
                 c -> new MorningRoutePolicy.Decision(c.candidates().getLast().routeId(), "Test distinct candidate"),
-                observations, times, Map.of());
+                observations, Map.of());
         var controller = new Controler(scenario);
         loop.notifyStartup(new StartupEvent(controller));
         try {

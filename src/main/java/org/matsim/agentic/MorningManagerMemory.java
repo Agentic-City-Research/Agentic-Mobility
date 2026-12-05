@@ -4,7 +4,8 @@ import java.util.*;
 
 /** A reflection worker returns notes only; the simulation thread commits them after a successful call. */
 final class MorningManagerMemory {
-    static final String VERSION = "morning-manager-memory-v2-full-day-car";
+    static final String VERSION = "morning-manager-memory-v3-shared-today";
+    static final String SAME_AS_TODAY = "same_as_today";
     static final String SYSTEM = """
             Reflect on the completed simulation day as the congestion-pricing manager. Update management memory only.
             Return exactly {"memory":"notes"}; no policy, rules or decision fields. This call cannot change prices.
@@ -14,6 +15,7 @@ final class MorningManagerMemory {
             Keep the latest two policy experiences and summarize older useful lessons; revise or delete interpretations contradicted by evidence.
             The supplied executed policy and measured aggregates are authoritative facts; memory is interpretation, not an execution record.
             All input observations are completed days. newObservations covers days since the last successful reflection, including missed days.
+            When newObservations is "same_as_today", use today as the complete new-observation period. Count it once.
             currentPriceEpisode counts consecutive days with the same actual price function; a hold/version change does not restart the trial.
             trafficMetricColumns declares totals vector order. Divide totals by observedDays for daily means and by completed full-link
             traversals for weighted traversal means. Car-leg completion rate is completed/started; missing data is unknown, not zero.

@@ -19,6 +19,8 @@ Part of [AgenticCity](https://github.com/Agentic-City-Research), **AgenticMobili
 
 ---
 
+<a id="exploring-mobility-dynamics"></a>
+
 ## 🎬 See it in action
 
 ### Traffic replay

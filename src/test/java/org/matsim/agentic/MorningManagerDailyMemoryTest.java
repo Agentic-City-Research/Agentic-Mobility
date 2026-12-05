@@ -26,6 +26,10 @@ class MorningManagerDailyMemoryTest {
                         assertEquals(day,context.get("observationsThroughDay").asInt());
                         assertFalse(context.has("network")); assertFalse(user.contains("PRIVATE_MARKER"));
                         assertTrue(system.contains("Target 400-600 words"));
+                        assertTrue(system.contains("same_as_today"));
+                        assertEquals("same_as_today", context.at("/feedback/newObservations").asText());
+                        assertEquals(day, context.at("/feedback/today/firstObservedDay").asInt());
+                        assertEquals(1, context.at("/feedback/today/observedDays").asInt());
                         return response(Map.of("memory","Observed completed day "+day));
                     }
                     policyCalls.incrementAndGet(); assertEquals(19,context.get("observationsThroughDay").asInt());
@@ -63,6 +67,7 @@ class MorningManagerDailyMemoryTest {
             assertEquals(2,json.at("/feedback/newObservations/observedDays").asInt());
             assertEquals(19,json.at("/feedback/newObservations/firstObservedDay").asInt());
             assertEquals(50,json.at("/feedback/newObservations/totals/0").asDouble());
+            assertEquals(30,json.at("/feedback/today/totals/0").asDouble());
             assertEquals(2,json.at("/executedPolicy/policy/rules/0/amount").asDouble());
             manager.commitMemory(20,manager.reflect(context));
             assertEquals("Successful observation 20",manager.context(21,0,state).get("managerMemory"));

@@ -95,8 +95,12 @@ final class MorningManagerFeedback {
         int split=Math.max(0,samples.size()-7); var recent=samples.subList(split,samples.size());
         var previous=samples.subList(Math.max(0,split-7),split);
         var result=new LinkedHashMap<String,Object>();
-        result.put("today",reflectionStatistics(List.of(samples.getLast())));
-        result.put("newObservations",newSamples.isEmpty()?null:reflectionStatistics(newSamples));
+        result.put("today", reflectionStatistics(List.of(samples.getLast())));
+        if (newSamples.size() == 1 && newSamples.getFirst().day() == day) {
+            result.put("newObservations", MorningManagerMemory.SAME_AS_TODAY);
+        } else {
+            result.put("newObservations", newSamples.isEmpty() ? null : reflectionStatistics(newSamples));
+        }
         result.put("recentUpTo7ObservedDays",reflectionStatistics(recent));
         result.put("previousUpTo7ObservedDays",previous.isEmpty()?null:reflectionStatistics(previous));
         result.put("recentChangeFromPrevious",previous.isEmpty()?null:reflectionChanges(reflectionStatistics(recent),reflectionStatistics(previous)));

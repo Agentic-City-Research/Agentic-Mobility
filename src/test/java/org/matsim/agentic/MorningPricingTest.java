@@ -262,8 +262,7 @@ class MorningPricingTest {
         var observations=new MorningObservations(scenario.getNetwork(),cohort,23400,39600);var events=EventsUtils.createEventsManager();
         var tolls=new MorningTollSystem(scenario.getNetwork(),events,observations::recordToll);events.addHandler(observations);events.addHandler(tolls);
         var manifest=Map.<String,Object>of("loadedPopulation",1,"controlledPersons",0,"travelerInformation",Map.of());
-        var times=new org.matsim.core.trafficmonitoring.TravelTimeCalculator(scenario.getNetwork(),config.travelTimeCalculator());
-        var loop=new MorningLoop(scenario,settings,cohort,null,observations,times,manifest,tolls);
+        var loop=new MorningLoop(scenario,settings,cohort,null,observations,manifest,tolls);
         var controller=new org.matsim.core.controler.Controler(scenario);loop.notifyStartup(new org.matsim.core.controler.events.StartupEvent(controller));
         try {
             for(int day=0;day<24;day++) {

@@ -9,7 +9,6 @@ import org.matsim.core.controler.OutputDirectoryHierarchy;
 import org.matsim.core.controler.OutputDirectoryLogging;
 import org.matsim.core.scenario.ScenarioUtils;
 import org.matsim.core.gbl.MatsimRandom;
-import org.matsim.core.trafficmonitoring.TravelTimeCalculator;
 import picocli.CommandLine;
 import picocli.CommandLine.*;
 
@@ -36,6 +35,7 @@ public final class MorningExperiment implements Callable<Integer> {
     @Option(names = "--manager", description = "Enable autonomous all-day per-link congestion pricing in hybrid after 20 free days") boolean managerEnabled;
     @Option(names = "--fixed-toll-policy", description = "JSON rules file for fixed congestion pricing in hybrid, without a manager; mutually exclusive with --manager") Path fixedTollPolicyFile;
     @Option(names = "--fixed-toll-free-days", defaultValue = "20", description = "Initial unpriced simulation days before fixed tolls activate; 0 prices from the first day") int fixedTollFreeDays = 20;
+    @Option(names = "--fixed-toll-withdrawal-day", description = "Zero-based iteration when the fixed toll is removed before replanning and decisions") Integer fixedTollWithdrawalDay;
     MorningFixedTollPolicy fixedTollPolicy;
     @Option(names = "--manager-update-interval", defaultValue = "30", description = "Simulation days between manager updates; policies persist until the next accepted update") int managerUpdateInterval = MorningManager.UPDATE_INTERVAL;
     @Option(names = "--manager-max-output-tokens", defaultValue = "8192", description = "Scheduled manager policy response limit") int managerMaxOutputTokens = 8192;
@@ -72,6 +72,9 @@ public final class MorningExperiment implements Callable<Integer> {
     @Option(names = "--cohort-selection", defaultValue = "planned-arrival", description = "planned-arrival (default) | planned-departure; fixed membership from original input plans") String cohortSelection = "planned-arrival";
     @Option(names = "--planned-arrival-before", defaultValue = "32400", description = "Exclusive original destination activity start cutoff, seconds (09:00); no departure-window restriction") double plannedArrivalBefore = 32400;
     @Option(names = "--departure-before-seconds", defaultValue = "3600", description = "Earlier departure allowance relative to original input departure (60 minutes)") int departureBeforeSeconds = 3600;
+    @Option(names = "--eta-window-days", defaultValue = "5", description = "Number of completed calendar days in the historical navigation window") int etaWindowDays = 5;
+    @Option(names = "--eta-bin-seconds", defaultValue = "900", description = "Time-of-day bucket for historical road times and origin waiting") int etaBinSeconds = 900;
+    @Option(names = "--eta-min-samples", defaultValue = "5", description = "Minimum observations needed per bucket before using its mean") int etaMinSamples = 5;
     @Option(names = "--departure-after-seconds", defaultValue = "1800", description = "Later departure allowance relative to original input departure (30 minutes)") int departureAfterSeconds = 1800;
     @Option(names = "--departure-step-seconds", defaultValue = "900", description = "Departure option spacing (15 minutes), anchored to original departure") int departureStepSeconds = 900;
     @Option(names = "--peak-start", defaultValue = "25200", description = "Original planned cohort departure start, seconds (07:00)") double peakStart;
@@ -94,6 +97,8 @@ public final class MorningExperiment implements Callable<Integer> {
     @Option(names = "--profile-file", description = "Reuse legacy roster.json or profiles/cohort JSONL[.gz]; all controlled people must be present") Path profileFile;
     @Option(names = "--candidate-order", defaultValue = "original", description = "original | reverse | shuffle; display only") String candidateOrder = "original";
     @Option(names = "--candidate-order-seed", defaultValue = "0") long candidateOrderSeed;
+    @Option(names = "--departure-order", defaultValue = "ascending", description = "ascending | descending | shuffle; traveler prompt only") String departureOrder = "ascending";
+    @Option(names = "--departure-order-seed", defaultValue = "0") long departureOrderSeed;
     @Option(names = "--candidate-search-limit", defaultValue = "10000", description = "Maximum BFS-LE subnetwork states per OD") int candidateSearchLimit;
     @Option(names = "--candidate-pool-size", defaultValue = "16", description = "Distinct BFS-LE paths to collect before selecting up to four; >=4") int candidatePoolSize;
     @Option(names = "--candidate-max-time-ratio", defaultValue = "2.5", description = "Free-flow time/c0 limit; a route also passes if its extra time is within the slack; Infinity disables") double candidateMaxTimeRatio;
@@ -119,6 +124,8 @@ public final class MorningExperiment implements Callable<Integer> {
     boolean fixesTimes() { return !nativeTimeMutation; }
     boolean reflects() { return policyName.equals("llm"); }
     boolean jointTravelerContext() { return policyName.equals("llm") || policyName.equals("mnl"); }
+    boolean historicalEta() { return "llm".equals(policyName) && llmAgents != null && !llmAgents.matches("0+"); }
+    String travelerPromptVersion() { return historicalEta() ? MorningPromptRenderer.SHARED_TOLL_VERSION : MorningPromptRenderer.VERSION; }
     boolean fixedTollsEnabled() { return fixedTollPolicyFile != null; }
     boolean pricingEnabled() { return managerEnabled || fixedTollsEnabled(); }
     AgenticConfig managerModelConfig(int tokens) {
@@ -130,7 +137,6 @@ public final class MorningExperiment implements Callable<Integer> {
 
     @Override public Integer call() throws Exception {
         validateOptions();
-        llmConfig.concurrency = concurrency; llmConfig.repairAttempts = repairAttempts;
         llmConfig.timeoutSeconds = timeoutSeconds; llmConfig.llmStallSeconds = stallSeconds; llmConfig.maxRequests = maxRequests;
         if (managerEnabled) managerLlmConfig = managerModelOptions.resolve(llmConfig);
         Config config = ConfigUtils.loadConfig(configFile.toAbsolutePath().toString());
@@ -138,9 +144,12 @@ public final class MorningExperiment implements Callable<Integer> {
         long actualSeed = config.global().getRandomSeed();
         if (days != null) { config.controller().setFirstIteration(0); config.controller().setLastIteration(days - 1); }
         runDate = ExperimentRunName.date(runDate).toString();
-        if (innovationStopDay != null) for (var strategy : config.replanning().getStrategySettings())
-            if (strategy.getStrategyName().equals("ReRoute") || strategy.getStrategyName().equals("TimeAllocationMutator"))
-                strategy.setDisableAfter(innovationStopDay);
+        if (innovationStopDay != null) {
+            config.replanning().setFractionOfIterationsToDisableInnovation(1.0);
+            for (var strategy : config.replanning().getStrategySettings())
+                if (strategy.getStrategyName().equals("ReRoute") || strategy.getStrategyName().equals("TimeAllocationMutator"))
+                    strategy.setDisableAfter(innovationStopDay);
+        }
         if (populationFile != null) config.plans().setInputFile(populationFile.toAbsolutePath().toString());
         else if (demand == 100) config.plans().setInputFile(config.plans().getInputFile().replace("200pct", "100pct"));
         // Use native absolute paths so the existing source folder's spaces do not
@@ -158,6 +167,8 @@ public final class MorningExperiment implements Callable<Integer> {
             final int activation;
             try { activation = Math.addExact(config.controller().getFirstIteration(), fixedTollFreeDays); }
             catch (ArithmeticException e) { throw new IllegalArgumentException("Fixed toll activation iteration overflows", e); }
+            if (fixedTollWithdrawalDay != null && (fixedTollWithdrawalDay <= activation || fixedTollWithdrawalDay > config.controller().getLastIteration()))
+                throw new IllegalArgumentException("Fixed toll withdrawal must follow activation and occur within this run");
             fixedTollPolicy = MorningFixedTollPolicy.load(fixedTollPolicyFile, scenario.getNetwork(), config.qsim().getEndTime().seconds(), activation);
         }
         int fullPopulation = applySampling(scenario, actualSeed);
@@ -226,10 +237,8 @@ public final class MorningExperiment implements Callable<Integer> {
         }
         MorningObservations observations = new MorningObservations(scenario.getNetwork(), cohort, analysisStart, analysisEnd,
                 managerEnabled && managerControls.basic() ? MorningManagerControls.BASIC_BIN_SECONDS : LinkTrafficMetrics.BIN_SECONDS);
-        TravelTimeCalculator times = new TravelTimeCalculator(scenario.getNetwork(), config.travelTimeCalculator());
         Controler controller = new Controler(scenario);
         controller.getEvents().addHandler(observations);
-        controller.getEvents().addHandler(times);
         // Traveler-only and managed runs share the same no-toll information interface before intervention.
         MorningTollSystem tolls = pricingEnabled() || jointTravelerContext() && !cohort.controlledPersons.isEmpty()
                 ? new MorningTollSystem(scenario.getNetwork(), controller.getEvents(), observations::recordToll) : null;
@@ -245,7 +254,7 @@ public final class MorningExperiment implements Callable<Integer> {
             });
         }
         var loop = new MorningLoop(scenario, this, cohort, policyOverride != null ? policyOverride
-                : jointTravelerContext() ? null : MorningRoutePolicy.baseline(policyName), observations, times, manifest, tolls);
+                : jointTravelerContext() ? null : MorningRoutePolicy.baseline(policyName), observations, manifest, tolls);
         controller.addControlerListener(loop);
         try { controller.run(); }
         finally { loop.close(); OutputDirectoryLogging.closeOutputDirLogging(); }
@@ -284,9 +293,13 @@ public final class MorningExperiment implements Callable<Integer> {
     }
 
     private void validateOptions() {
+        if (etaWindowDays < 1 || etaWindowDays > 30
+                || etaBinSeconds < 60 || etaBinSeconds > 3600 || etaMinSamples < 1)
+            throw new IllegalArgumentException("Invalid traveler ETA settings: window 1..30 days, bin 60..3600 seconds and positive minimum samples");
         if (!historyDaysExplicit) historyDays = travelerReflectionInterval;
         modelOptions.apply(llmConfig);
         if (!Set.of("original", "reverse", "shuffle").contains(candidateOrder)) throw new IllegalArgumentException("Invalid --candidate-order");
+        if (!MorningPromptRenderer.DEPARTURE_ORDERS.contains(departureOrder)) throw new IllegalArgumentException("Invalid --departure-order");
         if (!hybrid()) throw new IllegalArgumentException("--mode must be hybrid");
         if (!Set.of("llm", "mnl", "shortest", "mock").contains(policyName)) throw new IllegalArgumentException("Unknown --policy");
         if (pythonAgentUrl != null && (!policyName.equals("llm") || managerEnabled || travelerSemanticReview))
@@ -301,6 +314,7 @@ public final class MorningExperiment implements Callable<Integer> {
         else if (mnlChoiceSeed != null) throw new IllegalArgumentException("--mnl-choice-seed requires controlled MNL travelers");
         if (managerEnabled && fixedTollsEnabled()) throw new IllegalArgumentException("--manager and --fixed-toll-policy are mutually exclusive");
         if (fixedTollFreeDays < 0) throw new IllegalArgumentException("--fixed-toll-free-days must be nonnegative");
+        if (fixedTollWithdrawalDay != null && !fixedTollsEnabled()) throw new IllegalArgumentException("--fixed-toll-withdrawal-day requires --fixed-toll-policy");
         if (managerMaxOutputTokens < 1) throw new IllegalArgumentException("Invalid manager output limit");
         if (managerMemoryMaxOutputTokens < 1) throw new IllegalArgumentException("Invalid manager memory output limit");
         if(semanticReviewMaxOutputTokens<1) throw new IllegalArgumentException("Invalid semantic review output limit");
@@ -372,7 +386,7 @@ public final class MorningExperiment implements Callable<Integer> {
     private Map<String, Object> manifest(Config config, Scenario scenario, MorningCohort cohort, int fullPopulation) throws Exception {
         Map<String, Object> result = new LinkedHashMap<>();
         result.put("schemaVersion", 23); result.put("matsimVersion", "2026.0"); result.put("mode", mode);
-        result.put("promptEncoding",Map.of("travelerVersion",MorningPromptRenderer.VERSION,"reflectionVersion",MorningMemoryUpdater.VERSION,
+        result.put("promptEncoding",Map.of("travelerVersion",travelerPromptVersion(),"reflectionVersion",MorningMemoryUpdater.VERSION,
                 "tables","JSON-array rows with declared columns; exact numeric seconds and explicit nulls",
                 "prefixLayout","Common rules first; fixed personal facts before daily data; manager topology before daily policy/traffic",
                 "cacheTelemetry","Per-attempt promptCacheUsageReported distinguishes unavailable cache counters from reported zero; server caching configuration is not inferred"));
@@ -393,7 +407,8 @@ public final class MorningExperiment implements Callable<Integer> {
         if (fixedTollsEnabled()) firstChargedSimulationDay = (long) fixedTollFreeDays + 1;
         else if (managerEnabled) firstChargedSimulationDay = 21L;
         pricing.put("firstChargedSimulationDay", firstChargedSimulationDay);
-        pricing.put("schedule", fixedTollsEnabled() ? "After " + fixedTollFreeDays + " free days the file-loaded policy repeats each day unchanged; no manager calls or updates"
+        pricing.put("schedule", fixedTollsEnabled() ? "After " + fixedTollFreeDays + " free days the file-loaded policy repeats each day unchanged"
+                + (fixedTollWithdrawalDay == null ? "" : " until withdrawal at iteration " + fixedTollWithdrawalDay) + "; no manager calls"
                 : managerEnabled ? "first possible model update at simulation day 21, then every " + managerUpdateInterval + " days; " + (managerControls.basic() ? "no automatic withdrawal or strategy intervention" : "legacy daily withdrawal and cooldown enabled") : "No congestion tolls");
         pricing.put("billing", "Each car-link entry including origin partial link; repeat traversals billed again, duplicate entry notifications ignored; [start,end)");
         pricing.put("units", "scenario monetary units");
@@ -407,6 +422,7 @@ public final class MorningExperiment implements Callable<Integer> {
             pricing.put("policySource", fixedTollPolicy.source()); pricing.put("ruleCount", fixedTollPolicy.policy().rules().size());
             pricing.put("policyFingerprint", fixedTollPolicy.policy().fingerprint());
             pricing.put("effectiveFromIteration", fixedTollPolicy.policy().day());
+            pricing.put("withdrawalIteration", fixedTollWithdrawalDay);
             pricing.put("policyOutput", "morning/fixed-toll-policy.json");
             pricing.put("policyLifecycle", "Load and validate once before simulation; changing the source file during a run has no effect");
         }
@@ -460,7 +476,7 @@ public final class MorningExperiment implements Callable<Integer> {
                 "informedPersons", cohort.information.assignments().values().stream().filter(Boolean::booleanValue).count(),
                 "uninformedPersons", cohort.information.assignments().values().stream().filter(v -> !v).count(),
                 "assignment", "Fixed seeded person-level split; rounded informed count, all trips of one person share visibility",
-                "networkTrafficVisible", false, "tollHistoryBinSeconds", tollHistoryBinSeconds,
+                "networkTrafficVisible", historicalEta(), "tollHistoryBinSeconds", tollHistoryBinSeconds,
                 "historicalToll", "Uninformed LLM: latest own actual link/time-bin observations, including zero, with zero as an explicitly uncertain prior for unobserved entries. Informed LLM: current network policy; unspecified links/windows have zero toll."));
         result.put("nativeOnlyPersons", scenario.getPopulation().getPersons().size() - cohort.controlledPersons.size());
         result.put("nativeOtherTripsForControlledPersons", hybrid());
@@ -525,7 +541,13 @@ public final class MorningExperiment implements Callable<Integer> {
         result.put("routingAlgorithm", config.controller().getRoutingAlgorithmType().toString());
         result.put("routingRandomness", config.routing().getRoutingRandomness()); // Native replanning only, not BFS-LE.
         if (candidateFile != null) result.put("candidateFileHash", inputHash(candidateFile.toAbsolutePath()));
-        result.put("forecastModel", "Identical static free-flow route time/distance for both information groups on every day; no network historical/live traffic supplied; personal actual experiences remain visible");
+        result.put("forecastModel", historicalEta()
+                ? "Shared, past-day navigation estimates by route and departure; no current-day observations used"
+                : "Identical static free-flow route time/distance for both information groups on every day; no network historical/live traffic supplied; personal actual experiences remain visible");
+        if (historicalEta()) result.put("travelerEta", Map.of("mode", "historical", "windowDays", etaWindowDays,
+                "binSeconds", etaBinSeconds, "minimumSamples", etaMinSamples, "observations", "morning/navigation-observations.jsonl.gz",
+                "predictions", "morning/navigation-predictions.jsonl.gz", "fallback", "pool adjacent bins, then free-flow road time and zero unobserved wait",
+                "feeEstimation", "unchanged: free-flow entry clocks and existing toll visibility"));
         result.put("personalMemory", travelerMemoryVariant.equals("ledger") ? "LLM sees private factual ledger, recent facts, and self-written memory; own link/bin toll observations are separate" : "LLM prompts use self-written memory, recent experiences, and own latest link/bin toll observations, not cumulative route counts; no smoothing or habit weight");
         result.put("travelerMemoryVariant", travelerMemoryVariant);
         result.put("travelerReflectionInterval", travelerReflectionInterval);
@@ -571,8 +593,9 @@ public final class MorningExperiment implements Callable<Integer> {
         result.put("outputValidation", "Exact JSON and local route/departure-enum/character validation always; per-request route enum and text length schema when response-format=json_schema; no silent fallback");
         result.put("memoryRouteReferenceGuard", "Diagnostic only: log unavailable reserved cN identifiers without rejecting or rewriting the summary; executable route choices remain restricted to available candidates");
         result.put("historyDays", historyDays);
-        result.put("promptTemplate", MorningPromptRenderer.VERSION);
+        result.put("promptTemplate", travelerPromptVersion());
         result.put("candidatePresentation", Map.of("order", candidateOrder, "seed", candidateOrderSeed));
+        if (historicalEta()) result.put("departurePresentation", Map.of("order", departureOrder, "seed", departureOrderSeed));
         result.put("memoryRetention", "Complete per-trip chronological facts in MorningMemory and experiences.jsonl.gz for every cohort trip every day, independent of trip-output-interval; recent prompt window only");
         result.put("initialMemory", "Empty factual history and empty self-written summary; synthetic profile is a preference assumption, not a past experience");
         result.put("accessEgressType", config.routing().getAccessEgressType().toString());

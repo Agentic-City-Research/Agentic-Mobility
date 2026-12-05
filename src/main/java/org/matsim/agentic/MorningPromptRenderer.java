@@ -7,6 +7,22 @@ import java.util.*;
 /** A versioned, deterministic information interface shared by live runs and replay. */
 public final class MorningPromptRenderer {
     public static final String VERSION = "morning-information-v12-configurable-history";
+    public static final String NAVIGATION_VERSION = "morning-information-v13-historical-navigation";
+    public static final String SCHEDULE_VERSION = "morning-information-v14-schedule-consequences";
+    public static final String SHARED_TOLL_VERSION = "morning-information-v15-shared-toll-observations";
+    static final String DESTINATION_OPENING = "destinationOpeningSeconds";
+    static final String SHARED_TOLL_OBSERVATIONS = "sharedTollObservations";
+    static final Set<String> DEPARTURE_ORDERS = Set.of("ascending", "descending", "shuffle");
+    private final String departureOrder;
+    private final long departureOrderSeed;
+
+    public MorningPromptRenderer() { this("ascending", 0); }
+
+    MorningPromptRenderer(String departureOrder, long departureOrderSeed) {
+        if (!DEPARTURE_ORDERS.contains(departureOrder)) throw new IllegalArgumentException("Invalid departure display order");
+        this.departureOrder = departureOrder;
+        this.departureOrderSeed = departureOrderSeed;
+    }
     static final int RECENT_FACT_DAYS = 5;
     static final String FACT_RULES = """
             Use only supplied facts. Missing preferences, numeric income, value of time, lateness tolerance and earlier experiences are unknown; do not invent them.
@@ -46,6 +62,48 @@ public final class MorningPromptRenderer {
                         "{\"routeId\":\"<listed route>\",\"departureSeconds\":<listed numeric seconds>,\"reason\":\"<brief explanation>\"}");
     }
 
+    static boolean navigationVisible(MorningRoutePolicy.Context c) {
+        return c.information() != null && c.information().networkTrafficVisible();
+    }
+
+    private static boolean scheduleConsequencesVisible(MorningRoutePolicy.Context c) {
+        return navigationVisible(c) && c.schedule().containsKey(DESTINATION_OPENING);
+    }
+
+    static String version(MorningRoutePolicy.Context c) {
+        if (sharedTollObservations(c)) return SHARED_TOLL_VERSION;
+        if (scheduleConsequencesVisible(c)) return SCHEDULE_VERSION;
+        return navigationVisible(c) ? NAVIGATION_VERSION : VERSION;
+    }
+
+    private static boolean sharedTollObservations(MorningRoutePolicy.Context c) {
+        return scheduleConsequencesVisible(c) && Boolean.TRUE.equals(c.schedule().get(SHARED_TOLL_OBSERVATIONS));
+    }
+
+    String system(int reasonLimit, MorningRoutePolicy.Context c) {
+        var prompt = system(reasonLimit, !c.departureOptions().isEmpty());
+        if (!navigationVisible(c)) return prompt;
+        prompt = prompt.replace("Predicted arrival includes access/egress; driving duration does not. Predictions can miss delays such as waiting to enter traffic.",
+                "Navigation uses only completed past days. Door-to-door duration includes access/egress and estimated waiting to enter traffic. Driving duration excludes those components.")
+                .replace("Estimated tolls use predicted road-entry times; actual charges use executed entries.",
+                        "Estimated tolls use separate free-flow road-entry clocks; actual charges use executed entries.");
+        if (!scheduleConsequencesVisible(c)) return prompt;
+        return prompt.replace("Departure options are anchored to the original plan. Origin, destination, mode and other planned activity end times remain fixed. Actual departure can be delayed by preceding activities or traffic.",
+                "Compare each departure with the initial schedule. An earlier option schedules the preceding activity to end earlier; a later option schedules it to end later. Your choice concerns this trip, with its given origin, destination and mode. Actual departure can be delayed by preceding activities or traffic.")
+                .replace("Departure time, origin, destination, travel mode and other activities are fixed.",
+                        "The departure option, origin, destination and travel mode are given for this trip.")
+                .replace("Reply with exactly one JSON object",
+                        "If the destination opens after your estimated arrival, the activity may only start at or after opening. Describe estimates as predictions when explaining your choice.\nReply with exactly one JSON object");
+    }
+
+    List<MorningRoutePolicy.DepartureOption> displayedDepartures(MorningRoutePolicy.Context c) {
+        if (departureOrder.equals("ascending")) return c.departureOptions();
+        var options = new ArrayList<>(c.departureOptions());
+        if (departureOrder.equals("descending")) Collections.reverse(options);
+        else Collections.shuffle(options, new Random(departureOrderSeed ^ ((long)c.day() << 32) ^ c.tripId().hashCode()));
+        return options;
+    }
+
     public String render(MorningRoutePolicy.Context c) {
         validate(c);
         MorningFactLedger.validate(c.ledger(), c.day()-1);
@@ -55,6 +113,10 @@ public final class MorningPromptRenderer {
         if (c.latestArrivalSeconds() != null) s.append("Required arrival by: ").append(clock(c.latestArrivalSeconds()))
                 .append(". Arrival later than this is late. Choosing a route does not guarantee punctuality.\n");
         else s.append("No arrival deadline is supplied for this destination.\n");
+        if (scheduleConsequencesVisible(c)) {
+            Double opening = scheduleTime(c.schedule(), DESTINATION_OPENING);
+            if (opening != null) s.append("Destination activity opens at: ").append(clock(opening)).append(".\n");
+        }
         appendPersonalInformation(s, c.personAttributes(), c.profile(), c.destinationPurpose());
         s.append("PERSONAL DAILY SCHEDULE\n");
         Object activities = c.schedule().get("activities");
@@ -67,7 +129,8 @@ public final class MorningPromptRenderer {
             }
         } else s.append("No additional daily schedule is supplied.\n");
         // Candidate display order can be shuffled; keep it after invariant personal facts.
-        appendActionSpace(s, c);
+        var displayedDepartures = displayedDepartures(c);
+        appendActionSpace(s, c, displayedDepartures);
         s.append("ROUTE ATTRIBUTES\ncolumns=[routeId,distance_m,baseDistanceCost]\n");
         for (var o : c.candidates()) s.append(Json.write(Arrays.asList(o.routeId(),o.distanceMeters(),
                 o.pricingKnowledge()==null?null:o.pricingKnowledge().baseMonetaryCost()))).append('\n');
@@ -75,7 +138,9 @@ public final class MorningPromptRenderer {
         s.append("SIMULATION DAY ").append(c.day()).append('\n');
         if (c.information() != null) {
             s.append("INFORMATION AVAILABLE BEFORE DEPARTURE\n")
-                    .append("No network historical or live traffic is available. Both groups receive the same static route distances and free-flow times; only your own past traffic outcomes are known.\n");
+                    .append(navigationVisible(c)
+                            ? "Everyone receives the same historical navigation method; no current-day live traffic is available. Access to toll announcements is separate.\n"
+                            : "No network historical or live traffic is available. Both groups receive the same static route distances and free-flow times; only your own past traffic outcomes are known.\n");
             boolean disabled = c.candidates().stream().allMatch(o -> o.pricingKnowledge().source().equals("charging_disabled"));
             if (disabled) s.append("Charging is explicitly disabled in this run. There is no manager toll announcement and no congestion toll applies.\n");
             else if (c.information().currentAnnouncementVisible() && c.information().currentNetworkTolls() != null) {
@@ -87,13 +152,15 @@ public final class MorningPromptRenderer {
                 s.append("You cannot read the current manager toll announcement. Current tolls are unknown. For each road and time bin, estimate from your latest own actual observation; use zero only as an uncertain default where you have no observation. Actual tolls may differ, and historical observations may be outdated.\n");
             else s.append("You cannot read the current manager toll announcement. Current tolls are unknown. Use only your own past actual payments as uncertain historical estimates, never as guaranteed current prices. Unknown does not mean free.\n");
             if (c.departureOptions().isEmpty()) {
-                s.append("YOUR OWN ACTUAL PAYMENT OBSERVATIONS BEFORE TODAY\ncolumns=[day,linkId,entry_s,amount]\n");
-                c.information().personalPayments().forEach(e -> appendPayment(s, e));
+                if (!sharedTollObservations(c)) {
+                    s.append("YOUR OWN ACTUAL PAYMENT OBSERVATIONS BEFORE TODAY\ncolumns=[day,linkId,entry_s,amount]\n");
+                    c.information().personalPayments().forEach(e -> appendPayment(s, e));
+                }
             } else if (c.candidates().stream().anyMatch(o -> o.pricingKnowledge().source().equals("personal_history_zero_prior")))
                 s.append("Route cost details include relevant own actual observations; other trip outcomes remain in your recent experiences and bounded self-written summary.\n");
             else s.append("Past payments are available only in your recent personal experiences and bounded self-written summary. No separate long-term exact-payment table is supplied.\n");
         }
-        appendChoices(s,c);
+        appendChoices(s, c, displayedDepartures);
         s.append("YOUR SELF-WRITTEN LONG-TERM MEMORY, BEFORE TODAY\n");
         if (c.memorySummary().isBlank()) s.append("No self-written memory yet; no pre-experiment experiences are assumed.\n");
         else s.append("Last updated after simulation day ").append(c.memorySummaryDay()).append(".\n").append(c.memorySummary()).append('\n');
@@ -107,20 +174,54 @@ public final class MorningPromptRenderer {
         return s.toString();
     }
 
-    private static void appendChoices(StringBuilder s, MorningRoutePolicy.Context c) {
+    private static void appendChoices(StringBuilder s, MorningRoutePolicy.Context c,
+                                      List<MorningRoutePolicy.DepartureOption> displayedDepartures) {
         boolean joint = !c.departureOptions().isEmpty();
+        var planDeparture = new MorningRoutePolicy.DepartureOption(c.plannedDepartureSeconds(), c.candidates());
+        var canonicalChoices = joint ? c.departureOptions() : List.of(planDeparture);
+        // Some saved contexts have a reference estimate distinct from the grid's original slot.
+        var reference = joint && !sameOriginalEstimates(c) ? List.of(planDeparture) : List.<MorningRoutePolicy.DepartureOption>of();
+        var observationIds = sharedTollObservations(c) ? appendTollObservationTable(s, c, canonicalChoices, reference) : null;
         s.append(joint ? "JOINT TIME AND ROUTE OPTIONS\n" : "ROUTE ESTIMATES AT PLANNED DEPARTURE\n");
         s.append("PREDICTIONS: the following rows are estimates, not actual executed results. Units follow FACT_RULES.\n");
-        s.append(c.information()==null ? "forecastDay=null: initial estimate without prior traffic observations; otherwise the simulation day supplying traffic observations.\n"
+        s.append(navigationVisible(c)
+                ? "Historical navigation estimates use completed days only. drive_s excludes entry waiting and walking. door_s includes them. Some road times fall back to free flow; unobserved entry waiting falls back to zero. These fallbacks do not imply clear roads. forecastDay is the latest day used for that estimate, or null for an entirely free-flow fallback.\n"
+                : c.information()==null ? "forecastDay=null: initial estimate without prior traffic observations; otherwise the simulation day supplying traffic observations.\n"
                 : "Static free-flow estimates; no observed network congestion.\n");
-        var choices = joint ? c.departureOptions() : List.of(new MorningRoutePolicy.DepartureOption(c.plannedDepartureSeconds(),c.candidates()));
-        appendChoiceRows(s,choices,c);
-        // Saved/hand-written contexts may have a distinct original-plan reference estimate.
-        // Omit it only when every original reference fact is already represented in the grid.
-        if (joint && !sameOriginalEstimates(c)) {
-            s.append("ORIGINAL PLAN REFERENCE ESTIMATES (not additional actions)\n");
-            appendChoiceRows(s,List.of(new MorningRoutePolicy.DepartureOption(c.plannedDepartureSeconds(),c.candidates())),c);
+        if (scheduleConsequencesVisible(c)) {
+            s.append("departureShift_s is relative to the initial scheduled departure: negative is earlier, positive is later. ")
+                    .append("estWaitBeforeOpen_s and estLate_s estimate seconds before opening and after the latest start, respectively. ")
+                    .append("A null means that time limit is unavailable. estArrivalClock is the estimated door-to-door arrival in HH:MM:SS.\n");
         }
+        appendChoiceRows(s, joint ? displayedDepartures : canonicalChoices, c);
+        appendPricingDetails(s, canonicalChoices, c, observationIds);
+        if (!reference.isEmpty()) {
+            s.append("ORIGINAL PLAN REFERENCE ESTIMATES (not additional actions)\n");
+            appendChoiceRows(s, reference, c);
+            appendPricingDetails(s, reference, c, observationIds);
+        }
+    }
+
+    private static Map<MorningRoutePolicy.TollObservation, Integer> appendTollObservationTable(
+            StringBuilder s, MorningRoutePolicy.Context c, List<MorningRoutePolicy.DepartureOption> choices,
+            List<MorningRoutePolicy.DepartureOption> reference) {
+        var ids = new LinkedHashMap<MorningRoutePolicy.TollObservation, Integer>();
+        if (c.departureOptions().isEmpty()) {
+            for (var observation : c.information().personalPayments()) ids.computeIfAbsent(observation, ignored -> ids.size());
+        }
+        for (var table : List.of(choices, reference)) for (var departure : table) for (var route : departure.routes()) {
+            if (route.pricingKnowledge() == null) continue;
+            for (var observation : route.pricingKnowledge().observations()) {
+                ids.computeIfAbsent(observation, ignored -> ids.size());
+            }
+        }
+        if (!ids.isEmpty()) {
+            s.append("YOUR OWN TOLL OBSERVATIONS BEFORE TODAY\n")
+                    .append("columns=[observationId,day,linkId,entry_s,amount]\n")
+                    .append("Each observationId identifies one actual historical point observation for you. Route cost details reference these IDs.\n");
+            ids.forEach((e, id) -> s.append(Json.write(List.of(id, e.day(), e.linkId(), e.time(), e.amount()))).append('\n'));
+        }
+        return ids;
     }
 
     private static boolean sameOriginalEstimates(MorningRoutePolicy.Context c) {
@@ -131,7 +232,7 @@ public final class MorningPromptRenderer {
                     || a.distanceMeters()!=b.distanceMeters() || !Objects.equals(a.estimatedMonetaryCost(),b.estimatedMonetaryCost())
                     || !Objects.equals(a.estimatedToll(),b.estimatedToll()) || !Objects.equals(a.tollPolicyId(),b.tollPolicyId())
                     || a.tollPolicyVersion()!=b.tollPolicyVersion() || !Objects.equals(a.forecastObservedDay(),b.forecastObservedDay())
-                    || !Objects.equals(a.pricingKnowledge(),b.pricingKnowledge())) return false;
+                    || !Objects.equals(a.pricingKnowledge(),b.pricingKnowledge()) || !Objects.equals(a.navigationEta(),b.navigationEta())) return false;
         }
         return true;
     }
@@ -142,7 +243,10 @@ public final class MorningPromptRenderer {
         boolean sourceColumn = sources.size()>1;
         var policies = options.stream().map(o -> Arrays.asList(o.tollPolicyId(),o.tollPolicyVersion())).distinct().toList();
         boolean policyPresent = options.stream().anyMatch(o -> o.tollPolicyId()!=null), policyColumn = policyPresent && policies.size()>1;
-        boolean forecastColumn = c.information()==null;
+        boolean navigation = navigationVisible(c);
+        boolean scheduleConsequences = scheduleConsequencesVisible(c);
+        Double opening = scheduleConsequences ? scheduleTime(c.schedule(), DESTINATION_OPENING) : null;
+        boolean forecastColumn = c.information()==null || navigation;
         if (!sourceColumn) s.append("Cost source: ").append(sources.getFirst()).append('\n');
         if (policyPresent && !policyColumn) s.append("Public policy (id,version) for this estimate table: ").append(Json.write(policies.getFirst())).append('\n');
         if (sources.contains("personal_history_zero_prior")) s.append("Current toll: unknown. Estimates use your latest own observed charge in the same ")
@@ -152,23 +256,41 @@ public final class MorningPromptRenderer {
         var columns = new ArrayList<>(List.of("departure_s","routeId","drive_s","arrival_s","estimatedToll","estimatedTotalCost"));
         if (sourceColumn) columns.add("costSource");
         if (forecastColumn) columns.add("forecastDay");
+        if (navigation) columns.addAll(List.of("entryWait_s", "door_s", "waitSource", "adjacentRoadSegments", "fallbackRoadSegments"));
         if (policyColumn) columns.addAll(List.of("publicPolicyId","publicPolicyVersion"));
+        if (scheduleConsequences) columns.addAll(List.of("departureShift_s", "estWaitBeforeOpen_s", "estLate_s", "estArrivalClock"));
         s.append("columns=").append(Json.write(columns)).append('\n');
         for (var d : choices) for (var o : d.routes()) {
-            var row = new ArrayList<>(Arrays.asList(d.departureSeconds(),o.routeId(),o.expectedCarSeconds(),o.expectedArrivalSeconds(),o.estimatedToll(),o.estimatedMonetaryCost()));
+            var row = new ArrayList<>(Arrays.asList(d.departureSeconds(), o.routeId(),
+                    displaySeconds(o.expectedCarSeconds(), scheduleConsequences),
+                    displaySeconds(o.expectedArrivalSeconds(), scheduleConsequences), o.estimatedToll(), o.estimatedMonetaryCost()));
             if (sourceColumn) row.add(o.pricingKnowledge()==null ? "traffic_service" : o.pricingKnowledge().source());
             if (forecastColumn) row.add(o.forecastObservedDay());
+            if (navigation) {
+                var eta = o.navigationEta();
+                row.addAll(List.of(displaySeconds(eta.entryWaitSeconds(), scheduleConsequences),
+                        displaySeconds(eta.doorSeconds(), scheduleConsequences), eta.waitSource(),
+                        eta.adjacentRoadSegments(), eta.fallbackRoadSegments()));
+            }
             if (policyColumn) row.addAll(Arrays.asList(o.tollPolicyId(),o.tollPolicyVersion()));
+            if (scheduleConsequences) {
+                double arrival = o.expectedArrivalSeconds();
+                row.add(Math.round(d.departureSeconds() - c.plannedDepartureSeconds()));
+                row.add(opening == null ? null : Math.round(Math.max(0, opening - arrival)));
+                row.add(c.latestArrivalSeconds() == null ? null : Math.round(Math.max(0, arrival - c.latestArrivalSeconds())));
+                row.add(clock(arrival));
+            }
             s.append(Json.write(row)).append('\n');
         }
-        appendPricingDetails(s,choices,c);
     }
 
     private record PricingDetail(Double historicalToll, Double historicalCostSubtotal, List<String> unknownLinks,
                                  List<MorningRoutePolicy.TollObservation> observations, List<MorningRoutePolicy.AnnouncedToll> announcement,
                                  Double differentBaseCost, Double differentDistance) {}
 
-    private static void appendPricingDetails(StringBuilder s, List<MorningRoutePolicy.DepartureOption> choices, MorningRoutePolicy.Context c) {
+    private static void appendPricingDetails(StringBuilder s, List<MorningRoutePolicy.DepartureOption> choices,
+                                             MorningRoutePolicy.Context c,
+                                             Map<MorningRoutePolicy.TollObservation, Integer> observationIds) {
         boolean header = false;
         for (var original : c.candidates()) {
             var groups = new LinkedHashMap<PricingDetail,List<Double>>();
@@ -184,20 +306,26 @@ public final class MorningPromptRenderer {
             }
             for (var entry : groups.entrySet()) {
                 if (!header) {
-                    s.append("VISIBLE ROUTE COST DETAILS\ncolumns=[routeId,departures_s,historicalToll,historicalCostSubtotal,unknownRoads,ownPaymentRows,announcedRuleRows,overrideBaseCost,overrideDistance_m]\n")
+                    s.append("VISIBLE ROUTE COST DETAILS\ncolumns=[routeId,departures_s,historicalToll,historicalCostSubtotal,unknownRoads,")
+                            .append(observationIds == null ? "ownPaymentRows" : "ownObservationIds")
+                            .append(",announcedRuleRows,overrideBaseCost,overrideDistance_m]\n")
                             .append("departures_s=\"all_listed\" applies to every departure in the preceding estimate table. Announced rule rows=[linkId,start_s,end_s,amount]. Empty unknownRoads does not certify a current price; read costSource. Null overrides use ROUTE ATTRIBUTES.\n");
                     header = true;
                 }
                 var detail = entry.getKey();
+                var observationColumn = observationIds == null
+                        ? detail.observations().stream().map(MorningPromptRenderer::paymentRow).toList()
+                        : detail.observations().stream().map(observationIds::get).toList();
                 s.append(Json.write(Arrays.asList(original.routeId(),entry.getValue().size()==choices.size()?"all_listed":entry.getValue(),
-                        detail.historicalToll(),detail.historicalCostSubtotal(),detail.unknownLinks(),detail.observations().stream().map(MorningPromptRenderer::paymentRow).toList(),
+                        detail.historicalToll(),detail.historicalCostSubtotal(),detail.unknownLinks(),observationColumn,
                         detail.announcement().stream().map(r -> List.of(r.linkId(),r.startSeconds(),r.endSeconds(),r.amount())).toList(),
                         detail.differentBaseCost(),detail.differentDistance()))).append('\n');
             }
         }
     }
 
-    private static void appendActionSpace(StringBuilder s, MorningRoutePolicy.Context c) {
+    private static void appendActionSpace(StringBuilder s, MorningRoutePolicy.Context c,
+                                          List<MorningRoutePolicy.DepartureOption> displayedDepartures) {
         s.append("AVAILABLE ACTIONS FOR THIS TRIP: ")
                 .append(Json.write(c.candidates().stream().map(MorningRoutePolicy.Option::routeId).toList())).append(".\n");
         if (c.candidates().size() == 1) s.append("There is exactly one available route: ")
@@ -205,7 +333,7 @@ public final class MorningPromptRenderer {
                 .append(c.departureOptions().isEmpty() ? ". No alternative is offered. You cannot change departure time or invent a route to avoid lateness.\n"
                         : ". Only this route is legal; departure-time options are still available.\n");
         if (!c.departureOptions().isEmpty()) s.append("Allowed departureSeconds: ")
-                .append(Json.write(c.departureOptions().stream().map(MorningRoutePolicy.DepartureOption::departureSeconds).toList()))
+                .append(Json.write(displayedDepartures.stream().map(MorningRoutePolicy.DepartureOption::departureSeconds).toList()))
                 .append(".\n");
     }
 
@@ -310,7 +438,7 @@ public final class MorningPromptRenderer {
         Set<String> ids = new HashSet<>();
         var information = c.information();
         if (information != null) {
-            if (!Set.of("informed", "uninformed").contains(information.group()) || information.networkTrafficVisible()
+            if (!Set.of("informed", "uninformed").contains(information.group())
                     || information.currentAnnouncementVisible() != information.group().equals("informed")
                     || information.tollHistoryBinSeconds() < 1 || information.personalPayments() == null)
                 throw new IllegalArgumentException("Invalid traveler information boundary");
@@ -332,6 +460,7 @@ public final class MorningPromptRenderer {
                 throw new IllegalArgumentException("Invalid public toll forecast");
             validateKnowledge(c, o);
             requireTime(o.expectedCarSeconds()); requireTime(o.expectedArrivalSeconds());
+            validateNavigation(c, o);
             if (o.forecastObservedDay() != null && o.forecastObservedDay() >= c.day()
                     || o.lastPersonalExperienceDay() != null && o.lastPersonalExperienceDay() >= c.day())
                 throw new IllegalArgumentException("Same-day/future information in route context");
@@ -360,6 +489,28 @@ public final class MorningPromptRenderer {
             throw new IllegalArgumentException("Original departure must remain an option");
     }
 
+    private static void validateNavigation(MorningRoutePolicy.Context c, MorningRoutePolicy.Option o) {
+        var eta = o.navigationEta();
+        if (!navigationVisible(c)) {
+            if (eta != null) throw new IllegalArgumentException("Unexpected navigation data in free-flow context");
+            return;
+        }
+        if (eta == null || !Objects.equals(o.estimateSource(), o.forecastObservedDay() == null
+                ? MorningNavigationEta.FALLBACK : MorningNavigationEta.HISTORICAL))
+            throw new IllegalArgumentException("Missing navigation estimates or source");
+        requireTime(eta.doorSeconds()); requireTime(eta.entryWaitSeconds()); requireTime(eta.freeFlowDriveSeconds());
+        int segments = o.links().size()-1;
+        boolean anyObserved = !"fallback".equals(eta.waitSource()) || eta.fallbackRoadSegments() < segments;
+        if (!Set.of("exact", "adjacent", "fallback").contains(eta.waitSource()) || eta.adjacentRoadSegments() < 0
+                || eta.fallbackRoadSegments() < 0 || eta.fallbackRoadSegments() + eta.adjacentRoadSegments() > segments
+                || anyObserved != (o.forecastObservedDay() != null) || o.forecastObservedDay() != null && o.forecastObservedDay() < 0
+                || "fallback".equals(eta.waitSource()) && eta.entryWaitSeconds() != 0
+                || eta.doorSeconds() + 1e-8 < eta.entryWaitSeconds() + o.expectedCarSeconds()
+                || o.expectedCarSeconds() + 1e-8 < eta.freeFlowDriveSeconds()
+                || Math.abs(o.expectedArrivalSeconds() - (c.plannedDepartureSeconds() + eta.doorSeconds())) > 1e-8)
+            throw new IllegalArgumentException("Inconsistent navigation estimate or fallback coverage");
+    }
+
     public static MorningRoutePolicy.Context order(MorningRoutePolicy.Context c, String mode, long seed) {
         var options = new ArrayList<>(c.candidates());
         switch (mode) {
@@ -386,7 +537,8 @@ public final class MorningPromptRenderer {
         if (k == null || !k.group().equals(i.group()) || !Set.of("current_announcement", "own_historical_payments", "personal_history_zero_prior", "bounded_personal_memory", "charging_disabled").contains(k.source())
                 || !Double.isFinite(k.baseMonetaryCost()) || !Double.isFinite(k.knownTollSubtotal()) || k.knownTollSubtotal() < 0
                 || k.unknownLinks() == null || k.observations() == null || k.announcement() == null
-                || !o.links().containsAll(k.unknownLinks()) || o.forecastObservedDay() != null || !o.estimateSource().equals("static_free_flow"))
+                || !o.links().containsAll(k.unknownLinks()) || !navigationVisible(c)
+                   && (o.forecastObservedDay() != null || !o.estimateSource().equals("static_free_flow")))
             throw new IllegalArgumentException("Invalid visible cost/traffic knowledge");
         if (i.group().equals("uninformed") && (o.tollPolicyId() != null || o.tollPolicyVersion() != 0 || !k.announcement().isEmpty()
                 || k.source().equals("current_announcement"))) throw new IllegalArgumentException("Latest policy leaked to uninformed traveler");
@@ -435,6 +587,10 @@ public final class MorningPromptRenderer {
     private static Double scheduleTime(Map<?, ?> a, String key) {
         if (a.get(key) instanceof Number n) { requireTime(n.doubleValue()); return n.doubleValue(); }
         return null;
+    }
+    private static Number displaySeconds(double seconds, boolean round) {
+        if (round) return Math.round(seconds);
+        return seconds;
     }
     private static String purpose(String p) {
         return switch (p) { case "home" -> "home"; case "work" -> "work"; case "secondary" -> "other activity"; default -> p; };

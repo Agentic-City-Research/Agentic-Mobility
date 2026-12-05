@@ -215,7 +215,8 @@ class MorningSummaryTest {
         Path out = directory.resolve("closed-loop");
         assertEquals(0, new CommandLine(settings).execute("--policy", "llm", "--llm-agents", "3", "--demand", "100",
                 "--sample-persons", "40", "--days", "7", "--traveler-reflection-interval", "1", "--seed", "4711", "--concurrency", "2", "--max-requests", "100",
-                "--response-format", "json_schema", "--history-window", "2", "--trip-output-interval", "3", "--output", out.toString()));
+                "--response-format", "json_schema", "--history-window", "2", "--trip-output-interval", "3",
+                "--departure-order", "descending", "--output", out.toString()));
         var updates = new HashMap<String, String>();
         for (String line : readLines(out.resolve("morning/memory-updates.jsonl.gz"))) {
             var row = Json.readTree(line); int day = row.get("day").asInt(); String trip = row.get("tripId").asText();
@@ -264,7 +265,12 @@ class MorningSummaryTest {
         for (String line : readLines(out.resolve("morning/attempts.jsonl.gz"))) {
             var row = Json.readTree(line);
             assertFalse(row.get("user").asText().contains("YOUR LONG-TERM ROUTE USE"));
-            assertEquals(MorningPromptRenderer.VERSION, row.get("templateVersion").asText());
+            assertEquals(MorningPromptRenderer.SHARED_TOLL_VERSION, row.get("templateVersion").asText());
+            var canonical = row.at("/outputSchema/properties/departureSeconds/enum");
+            var displayed = row.get("displayedDepartureSeconds");
+            assertTrue(canonical.isArray() && !canonical.isEmpty());
+            for (int i = 0; i < canonical.size(); i++) assertEquals(canonical.get(i), displayed.get(canonical.size()-1-i));
+            assertTrue(row.get("user").asText().contains("Allowed departureSeconds: " + displayed));
         }
         for (String line : readLines(out.resolve("morning/metrics.jsonl.gz"))) {
             var row = Json.readTree(line); var controlled = row.at("/groups/controlled");

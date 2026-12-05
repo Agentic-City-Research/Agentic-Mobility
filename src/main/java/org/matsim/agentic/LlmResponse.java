@@ -4,7 +4,6 @@ package org.matsim.agentic;
  * One LLM completion, plus the usage counters returned by the provider.
  * {@code promptCacheHitTokens} + {@code promptCacheMissTokens} == {@code promptTokens}
  * for OpenAI-compatible providers that report prompt caching (e.g. DeepSeek).
- * The mock client reports 0 cache hits (see {@link MockLlmClient}).
  */
 public record LlmResponse(String content, long promptTokens, long completionTokens,
                           long promptCacheHitTokens, long promptCacheMissTokens, boolean usageReported,

@@ -51,6 +51,49 @@ class MorningPromptCompactionTest {
         assertTrue(MorningMemoryUpdater.SYSTEM.startsWith(MorningPromptRenderer.FACT_RULES));
     }
 
+    @Test void scheduleConsequencesKeepExactActionsAndDistinguishUnknownTimeLimits() {
+        var grid = new ArrayList<MorningRoutePolicy.DepartureOption>();
+        for (double departure : List.of(27150.25, 30600.25, 31000.25)) {
+            var eta = new MorningRoutePolicy.NavigationEta(0, 1770.2, 1700.1, "fallback", 0, 1);
+            var pricing = new MorningRoutePolicy.PricingKnowledge("informed", "charging_disabled", 0, 0,
+                    List.of(), List.of(), List.of());
+            var option = new MorningRoutePolicy.Option("c0", List.of("start", "end"), 1700.1, departure + eta.doorSeconds(),
+                    500, 0d, MorningNavigationEta.FALLBACK, 0, 0, null, null, 0d, null, 0, pricing, eta);
+            grid.add(new MorningRoutePolicy.DepartureOption(departure, List.of(option)));
+        }
+        var info = new MorningRoutePolicy.Information("informed", true, true, 3600, List.of());
+        var legacy = new MorningRoutePolicy.Context(0, "p/0", "p", "home", "work", 30600.25, 32400d,
+                Map.of(), Map.of(), grid.get(1).routes(), List.of(), null, "", null, info, grid);
+        assertEquals(MorningPromptRenderer.NAVIGATION_VERSION, MorningPromptRenderer.version(legacy));
+        assertFalse(new MorningPromptRenderer().render(legacy).contains("estArrivalClock"));
+
+        var c = new MorningRoutePolicy.Context(0, "p/0", "p", "home", "work", 30600.25, 32400d, Map.of(),
+                Map.of(MorningPromptRenderer.DESTINATION_OPENING, 30000d), grid.get(1).routes(), List.of(),
+                null, "", null, info, grid);
+        var renderer = new MorningPromptRenderer("descending", 0);
+        String prompt = renderer.render(c);
+        assertTrue(prompt.contains("Allowed departureSeconds: [31000.25,30600.25,27150.25]."));
+        var rows = tableRows(prompt, "JOINT TIME AND ROUTE OPTIONS");
+        assertEquals(27150.25, c.departureOptions().getFirst().departureSeconds());
+        assertEquals(31000.25, rows.getFirst().get(0).doubleValue());
+        int end = rows.getFirst().size();
+        assertEquals(370, rows.getFirst().get(end-2).intValue());
+        assertEquals("08:59:30", rows.get(1).get(end-1).asText());
+        assertEquals(-3450, rows.getLast().get(end-4).intValue());
+        assertEquals(1080, rows.getLast().get(end-3).intValue());
+        assertEquals(0, rows.getLast().get(end-2).intValue());
+        assertEquals(MorningPromptRenderer.SCHEDULE_VERSION, MorningPromptRenderer.version(c));
+        assertFalse(renderer.system(120, c).contains("other planned activity end times remain fixed"));
+
+        Map<String, Object> unknownSchedule = new HashMap<>();
+        unknownSchedule.put(MorningPromptRenderer.DESTINATION_OPENING, null);
+        var unknown = new MorningRoutePolicy.Context(0, "p/0", "p", "home", "other", 30600.25, null, Map.of(),
+                unknownSchedule, grid.get(1).routes(), List.of(), null, "", null, info, grid);
+        var unknownRow = tableRows(renderer.render(unknown), "JOINT TIME AND ROUTE OPTIONS").getFirst();
+        assertTrue(unknownRow.get(end-3).isNull());
+        assertTrue(unknownRow.get(end-2).isNull());
+    }
+
     @Test void historyRetainsSelectedAndActualTimesUnfinishedNullsAndEveryPayment() {
         var c=context(10,false); String user=new MorningPromptRenderer().render(c);
         var row=tableRows(user,"YOUR MOST RECENT PERSONAL EXPERIENCES").getFirst(); var e=c.history().getFirst();
@@ -64,6 +107,47 @@ class MorningPromptCompactionTest {
             assertEquals(payment.day(),value.get(0).asInt()); assertEquals(payment.linkId(),value.get(1).asText());
             assertEquals(payment.time(),value.get(2).asDouble()); assertEquals(payment.amount(),value.get(3).asDouble());
         }
+    }
+
+    @Test void sharedTollTablePreservesDistinctObservationsAndRouteReferences() {
+        var zero = new MorningRoutePolicy.TollObservation(0, "start", 25000.125, 0);
+        var positive = new MorningRoutePolicy.TollObservation(1, "start", 25900.25, 2.5);
+        var info = new MorningRoutePolicy.Information("uninformed", false, true, 3600, List.of(zero, positive));
+        var grid = new ArrayList<MorningRoutePolicy.DepartureOption>();
+        for (var observation : info.personalPayments()) {
+            var options = new ArrayList<MorningRoutePolicy.Option>();
+            for (int i = 0; i < 2; i++) {
+                var end = "end" + i;
+                var pricing = new MorningRoutePolicy.PricingKnowledge("uninformed", "personal_history_zero_prior",
+                        1, observation.amount(), List.of(end), List.of(observation), List.of());
+                var eta = new MorningRoutePolicy.NavigationEta(0, 120, 100, "fallback", 0, 1);
+                options.add(new MorningRoutePolicy.Option("c" + i, List.of("start", end), 100, observation.time() + 120,
+                        500, 1 + observation.amount(), MorningNavigationEta.FALLBACK, 0, 0, null, null,
+                        observation.amount(), null, 0, pricing, eta));
+            }
+            grid.add(new MorningRoutePolicy.DepartureOption(observation.time(), options));
+        }
+        var schedule = new HashMap<String, Object>();
+        schedule.put(MorningPromptRenderer.DESTINATION_OPENING, null);
+        schedule.put(MorningPromptRenderer.SHARED_TOLL_OBSERVATIONS, true);
+        var shared = new MorningRoutePolicy.Context(2, "p/0", "p", "home", "work", zero.time(), null, Map.of(),
+                schedule, grid.getFirst().routes(), List.of(), null, "", null, info, grid);
+        var renderer = new MorningPromptRenderer();
+        String prompt = renderer.render(shared);
+        var observations = tableRows(prompt, "YOUR OWN TOLL OBSERVATIONS BEFORE TODAY");
+        assertEquals(Json.readTree("[[0,0,\"start\",25000.125,0.0],[1,1,\"start\",25900.25,2.5]]"),
+                Json.MAPPER.valueToTree(observations));
+        assertEquals(MorningPromptRenderer.SHARED_TOLL_VERSION, MorningPromptRenderer.version(shared));
+        assertFalse(prompt.contains("ownPaymentRows"));
+        var details = tableRows(prompt, "VISIBLE ROUTE COST DETAILS");
+        assertEquals(4, details.size());
+        for (int i = 0; i < details.size(); i++) {
+            assertEquals(i % 2, details.get(i).get(5).get(0).intValue());
+            assertEquals("end" + (i / 2), details.get(i).get(4).get(0).asText());
+        }
+        var descending = new MorningPromptRenderer("descending", 0).render(shared);
+        assertEquals(observations, tableRows(descending, "YOUR OWN TOLL OBSERVATIONS BEFORE TODAY"));
+        assertEquals(details, tableRows(descending, "VISIBLE ROUTE COST DETAILS"));
     }
 
     @Test void hiddenPricesRemainNullAndExactLongTermKnowledgeDoesNotLeak() {

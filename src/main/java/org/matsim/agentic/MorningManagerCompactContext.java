@@ -4,12 +4,16 @@ import java.util.*;
 
 /** Deterministic public-input compression; full observations remain in the research archive. */
 final class MorningManagerCompactContext {
-    static final String VERSION = "morning-manager-compact-v3-full-day-car";
+    static final String VERSION = "morning-manager-compact-v4-window-tables";
     static final int TOP_DELAY_LINKS = 20, TOP_FAILURE_LINKS = 10, TOP_DELAY_BINS = 20, TOP_FAILURE_BINS = 10;
     static final List<String> NETWORK_COLUMNS = List.of("linkId", "fromNode", "toNode", "lengthType", "roadType");
     static final List<String> ROAD_TYPE_COLUMNS = List.of("freeSpeedMetersPerSecond", "numberOfLanes", "rawCapacity");
     private static final List<String> LINK_COLUMNS = List.of("linkId", "entered", "completed", "aborted", "unfinished",
             "partial", "totalTravelSeconds", "totalDelaySeconds");
+    private static final List<String> WINDOW_COLUMNS = List.of("linkId", "startSeconds", "endSeconds",
+            "firstPricedObservedDay", "omittedPhases", "phases");
+    private static final List<String> PHASE_COLUMNS = List.of("stage", "policyFingerprintId", "firstObservedDay",
+            "lastObservedDay", "observedDays", "positivePricingOverlapsTrackedWindow", "executedOverlappingRules", "observations");
     private record Bin(String link, double start, double end) {}
 
     static Map<String, Object> render(Map<String, Object> full, Map<String, Object> trafficSummary,
@@ -142,8 +146,27 @@ final class MorningManagerCompactContext {
             row.put("phases", phases); tracked.add(row);
         }
         result.put("executedOverlappingRulesColumns", List.of("start", "end", "amount"));
-        result.put("trackedChargingWindows", tracked);
+        result.put("trackedChargingWindows", encodeTrackedWindows(tracked));
         return result;
+    }
+
+    static Map<String, Object> encodeTrackedWindows(List<Map<String, Object>> tracked) {
+        var fingerprints = new LinkedHashMap<String, Integer>();
+        var windows = new ArrayList<List<Object>>();
+        for (var window : tracked) {
+            var phases = new ArrayList<List<Object>>();
+            for (var phase : (List<Map<String, Object>>) window.get("phases")) {
+                var fingerprint = (String) phase.get("executedPolicyFingerprint");
+                int id = fingerprints.computeIfAbsent(fingerprint, ignored -> fingerprints.size());
+                phases.add(Arrays.asList(phase.get("stage"), id, phase.get("firstObservedDay"),
+                        phase.get("lastObservedDay"), phase.get("observedDays"), phase.get("positivePricingOverlapsTrackedWindow"),
+                        phase.get("executedOverlappingRules"), phase.get("observations")));
+            }
+            windows.add(Arrays.asList(window.get("linkId"), window.get("startSeconds"), window.get("endSeconds"),
+                    window.get("firstPricedObservedDay"), window.get("omittedPhases"), phases));
+        }
+        return Map.of("windowColumns", WINDOW_COLUMNS, "phaseColumns", PHASE_COLUMNS,
+                "policyFingerprints", new ArrayList<>(fingerprints.keySet()), "windows", windows);
     }
 
     private static Map<String, Object> changes(Map<String, Object> full) {
