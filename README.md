@@ -12,7 +12,7 @@
 
 Part of [AgenticCity](https://github.com/Agentic-City-Research), **AgenticMobility** is an open-source research platform coupling LLM-powered **traveler agents** and **pricing manager agents** with MATSim to study how AI agents adapt over time, interact through shared road networks, and collectively shape urban mobility.
 
-[📚 Paper](https://arxiv.org/abs/2611.01918) · [🧩 How It Works](#how-it-works) · [🔬 Mobility Dynamics](#exploring-mobility-dynamics) · [🚀 Quickstart](#quickstart) · [🧪 Benchmarks](#experiments) · [📖 Docs](#documentation) · [💬 Discussions](https://github.com/Agentic-City-Research/Agentic-Mobility/discussions)
+[📚 Paper](https://arxiv.org/abs/2611.01918) · [🧩 How It Works](#how-it-works) · [🚀 Quickstart](#quickstart)  · [📖 Docs](#documentation) · [💬 Discussions](https://github.com/Agentic-City-Research/Agentic-Mobility/discussions)
 
 </div>
 
