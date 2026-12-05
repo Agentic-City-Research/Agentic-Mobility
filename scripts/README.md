@@ -6,9 +6,6 @@
 | --- | --- | --- |
 | [`run/run_public_experiment.ps1`](run/run_public_experiment.ps1) | Windows PowerShell | Run a public experiment with an isolated JAR and a captured console log. |
 | [`run/replay_morning_choices.ps1`](run/replay_morning_choices.ps1) | Windows PowerShell | Replay saved decision contexts with another model or presentation order. |
-| [`hpc/run_qwen_service.slurm`](hpc/run_qwen_service.slurm) | Slurm | Run MATSim against an existing Qwen service. |
-| [`hpc/run_qwen_with_deepseek_manager.slurm`](hpc/run_qwen_with_deepseek_manager.slurm) | Slurm | Use separate services for Qwen travelers and the DeepSeek manager. |
-| [`hpc/run_single_job_llm_matsim.slurm`](hpc/run_single_job_llm_matsim.slurm) | Slurm | Start vLLM and run MATSim on the same allocation. |
 | [`analysis/analyze_morning_choices.py`](analysis/analyze_morning_choices.py) | Python | Summarize choices and model usage from completed runs. |
 | [`analysis/verify_run_integrity.py`](analysis/verify_run_integrity.py) | Python | Verify the recorded output manifest and data streams. |
 | [`analysis/restore_original_population.py`](analysis/restore_original_population.py) | Python | Restore the original Sioux Falls population from the doubled input. |
