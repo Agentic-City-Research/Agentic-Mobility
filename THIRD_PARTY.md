@@ -23,7 +23,7 @@ The source attribution relies on existing project records and public source page
 ## Input checksums
 
 | File | Bytes |
-| --- | ---: | --- |
+| --- | --- |
 | `scenarios/Sioux Falls 2014/Siouxfalls_facilities.xml.gz` | 426022 |
 | `scenarios/Sioux Falls 2014/Siouxfalls_network_Car.xml.gz` | 8532 | 
 | `scenarios/Sioux Falls 2014/Siouxfalls_population_100pct.xml.gz` | 4501400 | 
