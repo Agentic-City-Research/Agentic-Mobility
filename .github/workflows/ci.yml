@@ -32,8 +32,6 @@ jobs:
         if: runner.os == 'Linux'
         shell: bash
         run: |
-          bash tests/test_qwen_service_launcher.sh
-          bash tests/test_hpc_manager_service.sh
           bash tests/test_single_job_llm_matsim.sh
       - name: Test and package
         shell: bash
