@@ -1,12 +1,12 @@
 # Agent prompts: system messages and inputs
 
-[Documentation](README.md)
+[Documentation](../README.md)
 
 This document records the system prompts used by the main Java experiment, expanded from the current code with default settings. User messages are generated dynamically for each person and day, according to their history and the policy. For the actual system and user messages sent in a run, consult that run's attempt logs. Unless stated otherwise, the examples use joint route-and-departure choice, `original` memory, five-day reflection, a 120-character reason limit, and a 500-character memory limit. MNL and MATSim agents do not call the traveler model. API keys are read from environment variables and are not included in prompts; run logs may contain personal behavioral information.
 
 ## 1. LLM traveler decision
 
-Template version: `morning-information-v12-configurable-history`. The complete default joint-choice system message is shown below. `--reason-max-chars` controls the limit in the final paragraph. The history window follows the reflection interval by default; it also includes facts not yet summarized since the last successful memory update.
+Template version: `morning-information-v15-shared-toll-observations`. The default joint-choice system message for historical navigation is shown below. `--reason-max-chars` controls the limit in the final paragraph. The history window follows the reflection interval by default; it also includes facts not yet summarized since the last successful memory update.
 
 ```text
 Use only supplied facts. Missing preferences, numeric income, value of time, lateness tolerance and earlier experiences are unknown; do not invent them.
@@ -19,10 +19,11 @@ Recent execution records are factual evidence. Your memory is a personal summary
 Correct clear contradictions with visible execution facts yourself; do not discard older experience merely because it is outside the factual window.
 You are the individual traveler described below, choosing a route for your own trip.
 Use the supplied facts to make your own decision. Choose a listed departure time and a listed route together.
-Departure options are anchored to the original plan. Origin, destination, mode and other planned activity end times remain fixed. Actual departure can be delayed by preceding activities or traffic.
+Compare each departure with the initial schedule. An earlier option schedules the preceding activity to end earlier; a later option schedules it to end later. Your choice concerns this trip, with its given origin, destination and mode. Actual departure can be delayed by preceding activities or traffic.
 Choose only listed actions; never shift yesterday's choice to create new departure options or invent routes.
-Predictions are uncertain estimates, not personal experiences or guarantees. Predicted arrival includes access/egress; driving duration does not. Predictions can miss delays such as waiting to enter traffic.
-Estimated tolls use predicted road-entry times; actual charges use executed entries. Announced windows are [start_s,end_s).
+Predictions are uncertain estimates, not personal experiences or guarantees. Navigation uses only completed past days. Door-to-door duration includes access/egress and estimated waiting to enter traffic. Driving duration excludes those components.
+Estimated tolls use separate free-flow road-entry clocks; actual charges use executed entries. Announced windows are [start_s,end_s).
+If the destination opens after your estimated arrival, the activity may only start at or after opening. Describe estimates as predictions when explaining your choice.
 Reply with exactly one JSON object containing only routeId, departureSeconds and reason:
 {"routeId":"<listed route>","departureSeconds":<listed numeric seconds>,"reason":"<brief explanation>"}
 Write reason as one short sentence, at most 120 Unicode characters, including spaces and punctuation. No reasoning transcript, repeated comparisons or extra fields.
@@ -47,9 +48,10 @@ columns=[routeId,distance_m,baseDistanceCost]
 <route rows>
 SIMULATION DAY <day>
 INFORMATION AVAILABLE BEFORE DEPARTURE
-<disabled, informed announcement, or uninformed personal-observation instructions>
+<public ETA and conditional toll instructions>
+<current price rules or shared personal toll-observation rows, when applicable>
 JOINT TIME AND ROUTE OPTIONS
-<departure × route predictions and visible toll details>
+<departure × route ETA, estimated costs, schedule consequences, and visibility annotations>
 YOUR SELF-WRITTEN LONG-TERM MEMORY, BEFORE TODAY
 <previous summary and summary day, or empty-memory notice>
 YOUR MOST RECENT PERSONAL EXPERIENCES, OLDEST FIRST (ACTUAL EXECUTED RESULTS)
@@ -59,6 +61,17 @@ Choose one listed departureSeconds and one listed routeId together; return those
 ```
 
 Example output: `{"routeId":"c0","departureSeconds":25200,"reason":"This option fits my planned arrival."}`. Available routes, times, and text lengths are constrained by the dynamic schema and local validation for that request; the example is not a fixed action.
+
+
+| Field | Interpretation |
+| --- | --- |
+| `departure_s`, `routeId` | One offered action, from the fixed departure grid and route set. |
+| `drive_s`, `entryWait_s`, `door_s`, `arrival_s` | Estimated driving, pre-entry wait, door-to-door duration, and destination arrival. |
+| `forecastDay`, `waitSource`, `adjacentRoadSegments`, `fallbackRoadSegments` | Latest log day used and provenance for measured, pooled, or fallback timing. |
+| `estimatedToll`, `estimatedTotalCost` | Estimates using permitted toll information and the separate free-flow entry clock. |
+| `departureShift_s`, `estWaitBeforeOpen_s`, `estLate_s`, `estArrivalClock` | Schedule consequences inferred from the ETA and activity constraints. |
+
+When personal charge observations are shown, shared reference IDs let multiple candidate rows point to the same prior payment observation. The [Traveler guide](traveler-navigation-and-memory.md#historical-navigation-eta) defines the estimator and fallbacks.
 
 ## 2. LLM traveler reflection
 
@@ -139,10 +152,12 @@ linkTrafficTotals and entryTimeTraffic are tables with declared columns. Top del
 current and recently withdrawn charged roads/windows remain visible. Unlisted roads are not assumed uncongested.
 policyFeedback retains the last two executed policy-version effects and pools older, non-overlapping days once;
 a version change alone is not a price intervention. Free-period references overlap older summaries and must not be added.
-Tracked phases report the same link/window before, during and after pricing, with counts divided by each phase's observedDays.
+policyFeedback.trackedChargingWindows.windows rows follow windowColumns; each nested phases table follows phaseColumns.
+policyFingerprintId is a zero-based index into that table's policyFingerprints. Tracked phases report the same
+link/window before, during and after pricing, with counts divided by each phase's observedDays.
 executedOverlappingRules rows follow their declared columns; an overlap does not mean the entire tracked window was charged.
 Tracked windows can overlap each other; their observations must not be summed as independent network traffic.
-Compare policyFeedback and trackedChargingWindows with your notes; period changes are descriptive, not matched causal effects.
+Compare policyFeedback with your notes; period changes are descriptive, not matched causal effects.
 Travelers learn from their own executed outcomes. You cannot read individual travel information, payments, profiles or memory.
 Actions: return the complete policy for today, choosing hold, test, adjust or remove. At scheduled policy updates,
 choose whether to wait, which links to charge, their amounts, and whether to withdraw. All selected links are charged throughout the entire
@@ -237,7 +252,7 @@ Each decision explanation is a nonempty string of at most 400 Unicode characters
 
 ## 5. Manager end-of-day reflection
 
-Template version: `morning-manager-memory-v2-full-day-car`. This call runs after each completed day, including the free period. It updates manager memory only and cannot change the policy. The complete system message follows:
+Template version: `morning-manager-memory-v3-shared-today`. This call runs after each completed day, including the free period. It updates manager memory only and cannot change the policy. The default system message follows:
 
 ```text
 Reflect on the completed simulation day as the congestion-pricing manager. Update management memory only.
@@ -248,6 +263,7 @@ Organize notes under: traffic state; observed policy outcomes; retained lessons;
 Keep the latest two policy experiences and summarize older useful lessons; revise or delete interpretations contradicted by evidence.
 The supplied executed policy and measured aggregates are authoritative facts; memory is interpretation, not an execution record.
 All input observations are completed days. newObservations covers days since the last successful reflection, including missed days.
+When newObservations is "same_as_today", use today as the complete new-observation period. Count it once.
 currentPriceEpisode counts consecutive days with the same actual price function; a hold/version change does not restart the trial.
 trafficMetricColumns declares totals vector order. Divide totals by observedDays for daily means and by completed full-link
 traversals for weighted traversal means. Car-leg completion rate is completed/started; missing data is unknown, not zero.
@@ -264,6 +280,8 @@ private memories or individual payments. The absence of a road from selected sta
 ```
 
 The dynamic user JSON includes the completed day, public feedback, executed policy, previous manager memory, previous decision, link aggregates, observations since the last successful summary, and remaining days. The response is `{"memory":"..."}`, targeting 400–600 English words with a hard limit of 1,000 words. On failure, the previous manager memory is retained and missed observations are included in the next reflection. Actual requests and results are recorded in `manager-memory-attempts.jsonl.gz` and `manager-memory-updates.jsonl.gz`, respectively.
+
+The `today` object describes the executed policy and current public traffic. `newObservations` contains the observations since the last accepted reflection. For a window containing only the current day, the renderer sends `"same_as_today"` to reference `today` once. An equivalent-price episode follows the effective price function across policy versions.
 
 ## 6. Optional semantic review
 
@@ -305,4 +323,25 @@ python -c "import gzip,json; f=gzip.open(r'output/your-run/morning/attempts.json
 
 Logs for disabled roles may not exist. Retaining the model, generation settings, system and user messages, output, template version, and input hashes helps with review. Identical prompts and random seeds do not guarantee identical responses from a remote model.
 
-Source code: [traveler decision](../src/main/java/org/matsim/agentic/MorningPromptRenderer.java), [traveler reflection](../src/main/java/org/matsim/agentic/MorningMemoryUpdater.java), [manager policy](../src/main/java/org/matsim/agentic/MorningManager.java), [manager reflection](../src/main/java/org/matsim/agentic/MorningManagerMemory.java), [semantic review](../src/main/java/org/matsim/agentic/MorningSemanticReview.java), and [output schema](../src/main/java/org/matsim/agentic/MorningOutputContract.java).
+Source code: [traveler decision](../../src/main/java/org/matsim/agentic/MorningPromptRenderer.java), [traveler reflection](../../src/main/java/org/matsim/agentic/MorningMemoryUpdater.java), [manager policy](../../src/main/java/org/matsim/agentic/MorningManager.java), [manager reflection](../../src/main/java/org/matsim/agentic/MorningManagerMemory.java), [semantic review](../../src/main/java/org/matsim/agentic/MorningSemanticReview.java), and [output schema](../../src/main/java/org/matsim/agentic/MorningOutputContract.java).
+
+## Audit the per-request JSON schema
+
+The following example uses two legal routes, two legal departure times, and the default reason limit. Each request supplies its own enums.
+
+```json
+{
+  "type": "object",
+  "properties": {
+    "routeId": {"type": "string", "enum": ["c0", "c1"]},
+    "departureSeconds": {"type": "number", "enum": [25200, 26100]},
+    "reason": {"type": "string", "minLength": 1, "maxLength": 120}
+  },
+  "required": ["routeId", "departureSeconds", "reason"],
+  "additionalProperties": false
+}
+```
+
+Traveler reflection uses a single required `memory` string with its own character ceiling. Manager policies constrain the rule and decision objects. Manager reflection validates the word ceiling locally. The [output contract](../../src/main/java/org/matsim/agentic/MorningOutputContract.java) defines the shared schema rules. The [manager policy implementation](../../src/main/java/org/matsim/agentic/MorningManager.java) adds the role's business checks.
+
+In `json_schema` mode the request carries a strict schema with the name `morning_output`. In `json_object` mode the applicable prompt may also carry the schema in text. Java validates the parsed result and the actual route, time, or policy contract. Compare an attempt's logged `outputSchema` and `modelSettings` with its `response` and final accepted record. Review the recorded hashes and template version when reproducing a request.

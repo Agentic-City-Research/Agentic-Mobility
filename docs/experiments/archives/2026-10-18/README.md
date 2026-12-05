@@ -1,6 +1,6 @@
 # Historical experiments recorded on 2026-10-18
 
-[Documentation](../../README.md) · [Current manuscript results](../../reported-experiments.md)
+[Documentation](../../../README.md) · [Current manuscript results](../README.md)
 
 The following record describes earlier homepage comparisons. The traveler and manager experiments used different role configurations and durations against their own native MATSim baselines. Their settings, runtime hashes, and percentage changes apply only to these historical comparisons; they are not the current manuscript's seed-268 five-configuration results.
 
@@ -81,13 +81,7 @@ The retained `daily-comparison.csv` includes all 244 keyed rows and all eight fi
 
 The CSVs contain aggregate statistics, without individual traveler records or model conversations. Percentages should be recomputed from unrounded CSV values. For the manager summary, select `20 <= day <= 499` and compute `100 × (sum(baseline) − sum(manager)) / sum(baseline)` for the relevant pair of columns.
 
-To redraw the historical 61-day traveler figure from its committed CSV, install Matplotlib in your Python environment and run from the repository root:
-
-```bash
-python scripts/plot_readme_traveler_results.py
-```
-
-The script exports PNG and editable SVG into `docs/history/2026-10-18/figures/` when run; generated figures are not bundled in this archive. It uses the recorded daily values and performs no traffic simulation or model calls. These materials support recalculating summaries and redrawing the traveler figure. Rerunning the original traffic experiments additionally requires the archived runtime, full inputs, run configuration and model service; those runtime binaries and raw logs are not included here.
+To redraw the 61-day traveler comparison, group `daily-comparison.csv` by `condition` and `seed`, then plot `mean_car_min`, `p95_car_min`, and `work_late_pct` against log `day`. The CSV contains the original unsmoothed aggregates. Recalculating the figure requires neither traffic simulation nor model requests. Rerunning the original experiments requires the recorded runtime, complete inputs, run configuration, and model service.
 
 ## Interpretation and next comparisons
 

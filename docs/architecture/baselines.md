@@ -1,4 +1,8 @@
-# Joint route and departure-time MNL
+# Traveler baselines
+
+[Documentation](../README.md) · [Experiment design](../experiments/design-and-evaluation.md)
+
+## Current joint route-and-departure MNL
 
 `--policy mnl` controls route and departure-time choices for selected target trips. Use `--mode hybrid --llm-agents all` for the selected cohort; `--llm-agents 0` uses MATSim replanning. MNL makes no model API calls; an enabled manager still requires a model service.
 
@@ -33,4 +37,15 @@ Fixed-toll comparisons can use the same policy in both traveler conditions. A cl
 - `baseline-choices.jsonl.gz` records utility components, probabilities, random draws, and choices.
 - `decisions.jsonl.gz`, `experiences.jsonl.gz`, `trips.jsonl.gz`, and `executed-route-checks.jsonl.gz` record choices, experiences, and execution checks.
 
-See [methods and protocols](methods-and-protocols.md) and [experiment design](experiments-and-evaluation.md).
+See [methods and protocols](methods-and-protocols.md) and [experiment design](../experiments/design-and-evaluation.md).
+
+
+## Historical MNL implementation
+
+The [seed-268 paper run](../experiments/archives/seed268-paper/README.md) used a recovered build in which `--policy mnl-joint` selected routes and departure times jointly and `--policy mnl` selected routes only. Its joint policy used fixed action sets, bounded personal experience, and uncalibrated coefficients. See the archive for that run's action grid and information access.
+
+The implementation and example parameters were recovered from the local `AgenticCity-mnl-baseline` checkout. Its JAR SHA-256 is `a5f0a7b3b9d91783769aa61802734233b736d414938ce8c1d81113059f54f8d9`, matching the MNL runtime hash in the [archived run metadata](../experiments/archives/seed268-paper/data/run-metadata.json); the parameter file hash also matches the archived record. This connects the recovered files to the historical build but does not by itself prove a commit-to-run mapping or make a new build byte-identical to that JAR.
+
+As an implementation check, the recovered policy was applied to 200 archived baseline contexts: the first 100 choices on each of log Days0 and 1. Every selected route and departure matched the recorded decision. This is a sampled saved-context check, not a new 100-day simulation or a guarantee of an exact end-to-end rerun.
+
+For a matched study, reuse the archived candidates, population, controlled roster, profiles, information assignment, action grid, and native behavior settings; record the executable and all seeds. One run per configuration, uncalibrated coefficients, and different historical builds limit inference. Exact historical reproduction additionally needs the original runtime, run inputs/configuration, and a verified release-to-run mapping.
