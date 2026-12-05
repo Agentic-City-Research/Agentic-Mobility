@@ -10,7 +10,7 @@ The population is synthetic. The supplied files are research inputs rather than 
 
 The project's provenance record identifies the public input lineage as:
 
-> Golan Ben-Dor. *Souix Falls 2014, Car Traffic with Doubled Population (Input for k = 1)*. Mendeley Data, version 3, 2020-01-20. DOI: [10.17632/2332kg48c8.3](https://data.mendeley.com/datasets/2332kg48c8/3).
+> Golan Ben-Dor. *Sioux Falls 2014, Car Traffic with Doubled Population (Input for k = 1)*. Mendeley Data, version 3, 2020-01-20. DOI: [10.17632/2332kg48c8.3](https://data.mendeley.com/datasets/2332kg48c8/3).
 
 The underlying enriched-scenario research is Chakirov and Fourie (2014), *Enriched Sioux Falls Scenario with Dynamic and Disaggregate Demand*. See the [MATSim scenario description](https://matsim.org/gallery/sioux-falls/) and the repository's [third-party record](../../THIRD_PARTY.md).
 
@@ -23,13 +23,13 @@ The repository identifies its distributed files by SHA-256. These hashes establi
 | File | Role |
 | :--- | :--- |
 | [`scenarios/SiouxFalls-public/config.xml`](../../scenarios/SiouxFalls-public/config.xml) | Current full-day MATSim 2026 configuration. |
-| [`Siouxfalls_network_Car.xml.gz`](../../scenarios/Souix%20Falls%202014/Siouxfalls_network_Car.xml.gz) | Directed car network. |
-| [`Siouxfalls_facilities.xml.gz`](../../scenarios/Souix%20Falls%202014/Siouxfalls_facilities.xml.gz) | Activity facilities and their spatial/activity information. |
-| [`Siouxfalls_population_100pct.xml.gz`](../../scenarios/Souix%20Falls%202014/Siouxfalls_population_100pct.xml.gz) | Restored original-demand population. |
-| [`Siouxfalls_population_200pct.xml.gz`](../../scenarios/Souix%20Falls%202014/Siouxfalls_population_200pct.xml.gz) | Published doubled-demand population and the default input of the distributed configuration. |
-| [`Siouxfalls_config.xml.orig`](../../scenarios/Souix%20Falls%202014/Siouxfalls_config.xml.orig) | Historical configuration reference; use the current public configuration for the current interface. |
+| [`Siouxfalls_network_Car.xml.gz`](../../scenarios/Sioux%20Falls%202014/Siouxfalls_network_Car.xml.gz) | Directed car network. |
+| [`Siouxfalls_facilities.xml.gz`](../../scenarios/Sioux%20Falls%202014/Siouxfalls_facilities.xml.gz) | Activity facilities and their spatial/activity information. |
+| [`Siouxfalls_population_100pct.xml.gz`](../../scenarios/Sioux%20Falls%202014/Siouxfalls_population_100pct.xml.gz) | Restored original-demand population. |
+| [`Siouxfalls_population_200pct.xml.gz`](../../scenarios/Sioux%20Falls%202014/Siouxfalls_population_200pct.xml.gz) | Published doubled-demand population and the default input of the distributed configuration. |
+| [`Siouxfalls_config.xml.orig`](../../scenarios/Sioux%20Falls%202014/Siouxfalls_config.xml.orig) | Historical configuration reference; use the current public configuration for the current interface. |
 
-The [scenario inventory](../../scenarios/README.md) explains the spelling of `Souix Falls 2014` and why both populations are included. The [fixed-toll policies](../../scenarios/SiouxFalls-public/fixed-tolls/README.md) and [replay model settings](../../config/replay-models.example.json) belong to this project's experiments.
+The [scenario inventory](../../scenarios/README.md) explains the spelling of `Sioux Falls 2014` and why both populations are included. The [fixed-toll policies](../../scenarios/SiouxFalls-public/fixed-tolls/README.md) and [replay model settings](../../config/replay-models.example.json) belong to this project's experiments.
 
 ### Input inventory
 
@@ -169,15 +169,15 @@ Fixed-policy windows are independent of manager constraints. A `basic` manager m
 Use the recorded hashes before preparing matched runs. For example, from PowerShell:
 
 ```powershell
-Get-FileHash -Algorithm SHA256 -LiteralPath 'scenarios/Souix Falls 2014/Siouxfalls_network_Car.xml.gz'
-Get-FileHash -Algorithm SHA256 -LiteralPath 'scenarios/Souix Falls 2014/Siouxfalls_population_100pct.xml.gz'
+Get-FileHash -Algorithm SHA256 -LiteralPath 'scenarios/Sioux Falls 2014/Siouxfalls_network_Car.xml.gz'
+Get-FileHash -Algorithm SHA256 -LiteralPath 'scenarios/Sioux Falls 2014/Siouxfalls_population_100pct.xml.gz'
 ```
 
 Bash:
 
 ```bash
-sha256sum 'scenarios/Souix Falls 2014/Siouxfalls_network_Car.xml.gz'
-sha256sum 'scenarios/Souix Falls 2014/Siouxfalls_population_100pct.xml.gz'
+sha256sum 'scenarios/Sioux Falls 2014/Siouxfalls_network_Car.xml.gz'
+sha256sum 'scenarios/Sioux Falls 2014/Siouxfalls_population_100pct.xml.gz'
 ```
 
 Compare these with [THIRD_PARTY.md](../../THIRD_PARTY.md) and the actual run manifest. Preserve imported candidate/profile and policy hashes as well as the base scenario hashes. The same route ID or population count is not sufficient to identify identical inputs.
