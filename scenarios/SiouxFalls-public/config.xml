@@ -21,13 +21,13 @@
     <param name="createGraphsInterval" value="100" />
   </module>
   <module name="network">
-    <param name="inputNetworkFile" value="../Souix Falls 2014/Siouxfalls_network_Car.xml.gz" />
+    <param name="inputNetworkFile" value="../Sioux Falls 2014/Siouxfalls_network_Car.xml.gz" />
   </module>
   <module name="facilities">
-    <param name="inputFacilitiesFile" value="../Souix Falls 2014/Siouxfalls_facilities.xml.gz" />
+    <param name="inputFacilitiesFile" value="../Sioux Falls 2014/Siouxfalls_facilities.xml.gz" />
   </module>
   <module name="plans">
-    <param name="inputPlansFile" value="../Souix Falls 2014/Siouxfalls_population_200pct.xml.gz" />
+    <param name="inputPlansFile" value="../Sioux Falls 2014/Siouxfalls_population_200pct.xml.gz" />
     <param name="activityDurationInterpretation" value="tryEndTimeThenDuration" />
   </module>
   <module name="routing">
