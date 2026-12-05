@@ -30,7 +30,7 @@ When a bin is too sparse, the estimator pools the observations from that bin and
 
 Toll estimates use a separate free-flow entry clock. Informed travelers can read current pricing rules. Uninformed travelers use prior personal entry observations for the matching link and time bin, with an uncertain zero estimate for unobserved entries. Actual tolls use executed entry times.
 
-`navigation-observations.jsonl.gz` contains daily sample counts and summed durations. `navigation-predictions.jsonl.gz` pairs the selected ETA with execution. `decision-contexts.jsonl.gz` retains the full action table. When evaluating errors, report fallbacks and missed or incomplete trips alongside accuracy on trips that depart at the selected time and execute the intended route. The [operating guide](../guides/operating-guide.md#hpc-and-batch-runs) shows the equivalent Slurm settings.
+`navigation-observations.jsonl.gz` contains daily sample counts and summed durations. `navigation-predictions.jsonl.gz` pairs the selected ETA with execution. `decision-contexts.jsonl.gz` retains the full action table. When evaluating errors, report fallbacks and missed or incomplete trips alongside accuracy on trips that depart at the selected time and execute the intended route. 
 
 ## Daily memory cycle
 
