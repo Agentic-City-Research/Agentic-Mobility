@@ -56,8 +56,8 @@ Below is a Sioux Falls traffic replay preview comparing **MATSim agents**, **LLM
 
 Each simulated day closes a fully logged loop connecting **bounded observation → structured decision & validation → MATSim QSim execution → personal & system feedback**. Model weights remain fixed during simulation; LLMs control designated morning target trips and periodic pricing reviews.
 
-![AgenticMobility framework](docs/assets/framework/agenticmobility_framework_siouxfalls.png)
-<p align="center"><sub>Architecture overview on the Sioux Falls network &nbsp;·&nbsp; <a href="docs/assets/framework/agenticmobility_framework_siouxfalls.svg">View vector SVG</a></sub></p>
+[![AgenticMobility framework](docs/assets/framework/agenticmobility_framework_siouxfalls.png)](docs/assets/framework/agenticmobility_framework_siouxfalls.svg)
+
 
 ### Two Core Agent Roles
 
