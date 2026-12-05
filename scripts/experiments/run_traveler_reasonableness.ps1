@@ -8,13 +8,13 @@ param(
     [string]$SourceRun = ''
 )
 $ErrorActionPreference = 'Stop'
-$ProjectRoot = Split-Path -Parent $PSScriptRoot
+$ProjectRoot = Split-Path -Parent (Split-Path -Parent $PSScriptRoot)
 Set-Location -LiteralPath $ProjectRoot
 if ($Mode -eq 'api' -and [string]::IsNullOrWhiteSpace($env:AGENTIC_API_KEY)) {
     throw 'Set AGENTIC_API_KEY in this PowerShell process before using -Mode api.'
 }
 if ([string]::IsNullOrWhiteSpace($Output)) {
-    $Output = "experiments/v9-pilot-$(Get-Date -Format 'yyyyMMdd-HHmmss')"
+    $Output = "output/traveler-reasonableness-$(Get-Date -Format 'yyyyMMdd-HHmmss')"
 }
 if (Test-Path -LiteralPath $Output) { throw "Output already exists: $Output" }
 & .\mvnw.cmd -q -DskipTests compile
@@ -24,5 +24,5 @@ $arguments = @('--mode', $Mode, '--experiment', $Experiment, '--output', $Output
 if (-not [string]::IsNullOrWhiteSpace($SourceRun)) { $arguments += @('--source-run', $SourceRun) }
 Write-Host "Output: $Output  Mode: $Mode  Experiment: $Experiment"
 & java --enable-native-access=ALL-UNNAMED -Xmx4g -cp 'target/classes;matsim-example-project-0.0.1-SNAPSHOT.jar' `
-    org.matsim.agentic.V9ReasonablenessExperiments @arguments
+    org.matsim.agentic.TravelerReasonablenessChecks @arguments
 exit $LASTEXITCODE

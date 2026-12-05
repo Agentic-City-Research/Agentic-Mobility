@@ -26,7 +26,7 @@ For experiment proposals, separate planned work from completed results. When sha
 - [`src/main/java/org/matsim/agentic/`](src/main/java/org/matsim/agentic/) contains the implementation and shared model client.
 - [`src/test/java/org/matsim/agentic/`](src/test/java/org/matsim/agentic/) contains regression checks and their helpers.
 - [`scenarios/SiouxFalls-public/`](scenarios/SiouxFalls-public/) contains experiment configuration; [`scenarios/Souix Falls 2014/`](scenarios/Souix%20Falls%202014/) supplies the full-day inputs.
-- [`scripts/`](scripts/) contains runners, replay, analysis, population restoration, and Slurm templates.
+- [`scripts/`](scripts/README.md) contains runners, replay, analysis, population restoration, and Slurm templates.
 
 Superseded standalone prototypes and upstream examples are available in [the source history before publication cleanup](https://github.com/Agentic-City-Research/Agentic-Mobility/tree/065f6cda9eab4dca7034bcfe07cae0e3a0bacf1c).
 
@@ -52,8 +52,10 @@ sh ./mvnw -B clean package
 Windows runner checks:
 
 ```powershell
-pwsh -File scripts/test_run_public_experiment.ps1
+pwsh -File tests/test_run_public_experiment.ps1
 ```
+
+The Linux launcher checks exercise Slurm arguments, service routing, and cleanup with local test fixtures. CI runs them alongside the common checks.
 
 Normal regression checks use offline clients or local test services. Full-background validation is opt-in with `-Dmorning.fullTrafficValidation=true`. Report what you actually checked and whether a live model service was used. The [CI configuration](.github/workflows/ci.yml) defines Linux and Windows checks.
 

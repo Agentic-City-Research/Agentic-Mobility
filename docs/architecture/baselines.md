@@ -21,7 +21,7 @@ The default file `config/baselines/mnl-joint.example.json` contains **uncalibrat
 Run a small diagnostic from the repository root:
 
 ```powershell
-.\scripts\run_public_experiment.ps1 -Mode hybrid -Policy mnl -LlmAgents all `
+.\scripts\run\run_public_experiment.ps1 -Mode hybrid -Policy mnl -LlmAgents all `
   -Demand 100 -SamplePersons 40 -Days 4 -Seed 268 `
   -MnlChoiceSeed 268 -Output 'output/mnl-joint-smoke'
 ```

@@ -20,9 +20,9 @@ job_id="${SLURM_JOB_ID:-}"
     fail 'Submit this script as a Slurm array with sbatch.'
 
 project="${PROJECT_DIR:-${SLURM_SUBMIT_DIR:-}}"
-[[ -d "$project" ]] || fail 'Set PROJECT_DIR to the AgenticMobility-v3 project on HPC.'
+[[ -d "$project" ]] || fail 'Set PROJECT_DIR to the AgenticMobility repository on HPC.'
 export PROJECT_DIR="$(cd "$project" && pwd -P)"
-launcher="$PROJECT_DIR/scripts/run_single_job_llm_matsim.slurm"
+launcher="$PROJECT_DIR/scripts/hpc/run_single_job_llm_matsim.slurm"
 [[ -r "$launcher" ]] || fail "Cannot read $launcher"
 [[ -z "${FIXED_TOLL_POLICY:-}" && -z "${FIXED_TOLL_WITHDRAWAL_DAY:-}" ]] ||
     fail 'Clear fixed toll settings before running the traveler and joint comparison.'

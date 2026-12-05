@@ -253,7 +253,7 @@ Fill this table from preparation records and the actual run manifest. Requested 
 
 [`MorningReplay`](../../src/main/java/org/matsim/agentic/MorningReplay.java) can reuse saved traveler contexts across model configurations or candidate presentation orders.
 
-Replay performs choices on fixed saved inputs. It runs neither QSim nor memory updates. Its outputs therefore belong to a separate workflow from day-to-day traffic experiments. See the [operating guide](../guides/operating-guide.md) for replay invocation and output layout.
+Replay performs choices on fixed saved inputs. It runs neither QSim nor memory updates. Its outputs therefore belong to a separate workflow from day-to-day traffic experiments. Start with the [example model configuration](../../config/replay-models.example.json) and the [replay launcher](../guides/operating-guide.md#replay-saved-traveler-choices).
 
 ## Mechanism and stability diagnostics
 

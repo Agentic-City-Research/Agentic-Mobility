@@ -447,26 +447,42 @@ Each run writes its results under the output directory reported in the terminal.
 
 The JSONL files are gzip-compressed; individual files depend on enabled roles and output settings. Compare intended decisions with executed trips before interpreting behavior. See [run records](../experiments/design-and-evaluation.md#run-records) for the complete output map.
 
-For final output checks, use [`verify_run_integrity.py`](../../scripts/verify_run_integrity.py). For QSim studies, keep actual plans and events alongside the lighter research logs.
+For final output checks, use [`verify_run_integrity.py`](../../scripts/analysis/verify_run_integrity.py). For QSim studies, keep actual plans and events alongside the lighter research logs.
 
 ## HPC and batch runs
 
+See the [script index](../../scripts/README.md) for other launchers, experiment presets, and analysis tools.
+
 | Deployment | Entry point |
 | --- | --- |
-| Local Windows run with captured output | [`run_public_experiment.ps1`](../../scripts/run_public_experiment.ps1) |
-| Slurm CPU job calling an existing Qwen service | [`agentic_morning_qwen35.slurm`](../../scripts/agentic_morning_qwen35.slurm) |
-| Qwen traveler and separate DeepSeek manager | [Slurm job template](../../scripts/agentic_morning_qwen35_deepseek_manager.slurm) |
-| Start vLLM and MATSim in the same job | [`run_single_job_llm_matsim.slurm`](../../scripts/run_single_job_llm_matsim.slurm) |
-| Compare all-day conditions and seeds | [`run_all_day_seed_array.slurm`](../../scripts/run_all_day_seed_array.slurm) |
+| Local Windows run with captured output | [`run_public_experiment.ps1`](../../scripts/run/run_public_experiment.ps1) |
+| Slurm CPU job calling an existing Qwen service | [`run_qwen_service.slurm`](../../scripts/hpc/run_qwen_service.slurm) |
+| Qwen traveler and separate DeepSeek manager | [`run_qwen_with_deepseek_manager.slurm`](../../scripts/hpc/run_qwen_with_deepseek_manager.slurm) |
+| Start vLLM and MATSim in the same job | [`run_single_job_llm_matsim.slurm`](../../scripts/hpc/run_single_job_llm_matsim.slurm) |
+| Compare all-day conditions and seeds | [`run_all_day_seed_array.slurm`](../../scripts/experiments/run_all_day_seed_array.slurm) |
 
 Set the cluster partition, output location, Java executable, and model-service settings. Run a small sample first:
 
 ```bash
 env -u SAMPLE_RATE -u CANDIDATE_FILE sbatch \
   --export=ALL,DAYS=5,SAMPLE_PERSONS=45,LLM_AGENTS=10,CONCURRENCY=8,ENABLE_MANAGER=0 \
-  scripts/run_single_job_llm_matsim.slurm
+  scripts/hpc/run_single_job_llm_matsim.slurm
 ```
 
 The single-job launcher also accepts `ETA_WINDOW_DAYS`, `ETA_BIN_SECONDS`, and `ETA_MIN_SAMPLES`. When `SAMPLE_RATE` is set, it uses proportion sampling instead of a diagnostic person count. Archive the Slurm arguments, runtime JAR hash, effective configuration, job logs, and simulation manifest.
 
-For prompt-only comparisons, use the [saved-context replay](../experiments/design-and-evaluation.md#saved-context-replay).
+### Use separate traveler and manager services
+
+Submit [`run_qwen_with_deepseek_manager.slurm`](../../scripts/hpc/run_qwen_with_deepseek_manager.slurm) on the CPU partition. Set `QWEN_BASE_URL` for a reachable Qwen API or `QWEN_JOB_ID` to identify a running Qwen Slurm job. Qwen reads its key from `API_KEY_FILE`, which defaults to `$HOME/.vllm_api_key`. The manager key is resolved in this order:
+
+1. `AGENTIC_MANAGER_API_KEY`
+2. `DEEPSEEK_API_KEY`
+3. `MANAGER_API_KEY_FILE`, which defaults to `$HOME/.deepseek_api_key`
+
+Set `CANDIDATE_FILE` to a cache compatible with the run. The default lookup tries `cache/candidates_100.jsonl.gz`, then `cache/candidates_20.jsonl.gz`. The launcher validates a cache before running. With `VALIDATE_ONLY=1` it still needs the runtime JAR, scenario and cache, and skips both model-service checks and QSim. For a live run, `MANAGER_PREFLIGHT=0` skips the manager's authenticated `/models` check. Requests from both roles count toward the shared run budget.
+
+Check `managerServiceRouting` in `morning/manifest.json` and the manager attempt logs to verify which service each role used. The decision record's `executionDiff` describes effective price changes. Under the `controlled` manager profile, `manager-safety-reviews.jsonl.gz` records guardrail evaluations, `manager-safety-actions.jsonl.gz` records executed rollbacks, and `manager-safety-skipped-updates.jsonl.gz` records scheduled calls skipped during cooldown.
+
+### Replay saved traveler choices
+
+Use [`replay_morning_choices.ps1`](../../scripts/run/replay_morning_choices.ps1) and the [example model configuration](../../config/replay-models.example.json) for prompt-only comparisons. See [saved-context replay](../experiments/design-and-evaluation.md#saved-context-replay) for the interpretation.

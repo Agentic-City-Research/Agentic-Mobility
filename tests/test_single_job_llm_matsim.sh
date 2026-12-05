@@ -57,13 +57,13 @@ export ENABLE_MANAGER=1 MANAGER_SERVICE=local AGENTIC_MANAGER_BASE_URL=https://u
 free_port() { python3 -c 'import socket; s=socket.socket(); s.bind(("127.0.0.1",0)); print(s.getsockname()[1]); s.close()'; }
 export PORT="$(free_port)"
 export READY_TIMEOUT=20
-bash "$script_dir/run_single_job_llm_matsim.slurm" > "$root/success.log" 2>&1 || { cat "$root/success.log"; exit 1; }
+bash "$script_dir/../scripts/hpc/run_single_job_llm_matsim.slurm" > "$root/success.log" 2>&1 || { cat "$root/success.log"; exit 1; }
 pid="$(cat "$root/server.pid")"
 if kill -0 "$pid" 2>/dev/null; then echo 'Model service survived successful run' >&2; exit 1; fi
 [[ -f "$root/project/output/hpc/single-job-offline-test/morning/status.json" ]]
 export SLURM_JOB_ID=offline-java-failure MOCK_JAVA_FAIL=1
 export PORT="$(free_port)"
-if bash "$script_dir/run_single_job_llm_matsim.slurm" > "$root/java-failure.log" 2>&1; then
+if bash "$script_dir/../scripts/hpc/run_single_job_llm_matsim.slurm" > "$root/java-failure.log" 2>&1; then
     echo 'Simulation failure was not propagated' >&2; exit 1
 fi
 pid="$(cat "$root/server.pid")"
@@ -71,7 +71,7 @@ if kill -0 "$pid" 2>/dev/null; then echo 'Model service survived simulation fail
 unset MOCK_JAVA_FAIL
 export SLURM_JOB_ID=offline-model-crash MOCK_VLLM_CRASH=1 MOCK_JAVA_WAIT=1
 export PORT="$(free_port)"
-if bash "$script_dir/run_single_job_llm_matsim.slurm" > "$root/model-crash.log" 2>&1; then
+if bash "$script_dir/../scripts/hpc/run_single_job_llm_matsim.slurm" > "$root/model-crash.log" 2>&1; then
     echo 'Model failure during simulation was not propagated' >&2; exit 1
 fi
 java_pid="$(cat "$root/java.pid")"
@@ -79,7 +79,7 @@ if kill -0 "$java_pid" 2>/dev/null; then echo 'Simulation survived model failure
 unset MOCK_VLLM_CRASH MOCK_JAVA_WAIT
 export SLURM_JOB_ID=offline-failure MOCK_VLLM_FAIL=1
 export PORT="$(free_port)"
-if bash "$script_dir/run_single_job_llm_matsim.slurm" > "$root/failure.log" 2>&1; then
+if bash "$script_dir/../scripts/hpc/run_single_job_llm_matsim.slurm" > "$root/failure.log" 2>&1; then
     echo 'Startup failure was not propagated' >&2; exit 1
 fi
 [[ ! -e "$root/project/output/hpc/single-job-offline-failure/morning/status.json" ]]

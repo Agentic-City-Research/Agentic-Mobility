@@ -14,7 +14,7 @@ Source: Golan Ben-Dor, **Souix Falls 2014, Car Traffic with Doubled Population (
 
 Original scenario research: Chakirov, A. and Fourie, P. J. (2014), *Enriched Sioux Falls Scenario with Dynamic and Disaggregate Demand*. See [MATSim Sioux Falls](https://matsim.org/gallery/sioux-falls/). This is a synthetic benchmark, not individual observations of real residents.
 
-- The car-only network, facilities, and 200% population in `scenarios/Souix Falls 2014/` follow the public data lineage. The 100% population removes individually checked `_new` duplicates; see `scripts/restore_original_population.py`.
+- The car-only network, facilities, and 200% population in `scenarios/Souix Falls 2014/` follow the public data lineage. The 100% population removes individually checked `_new` duplicates; see `scripts/analysis/restore_original_population.py`.
 - `scenarios/SiouxFalls-public/config.xml` is adapted for MATSim 2026 and this project. The historical `.xml.orig` is a reference configuration; its former absolute output path was changed to a relative path, so it is not a byte-identical original.
 - Fixed-toll JSON files are project experiment examples, not validated upstream policies.
 

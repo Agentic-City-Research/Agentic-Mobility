@@ -19,7 +19,7 @@ param(
     [string]$Java = 'java'
 )
 $ErrorActionPreference = 'Stop'
-$taskRoot = Split-Path -Parent $PSScriptRoot
+$taskRoot = Split-Path -Parent (Split-Path -Parent $PSScriptRoot)
 $taskJar = Join-Path $taskRoot 'matsim-example-project-0.0.1-SNAPSHOT.jar'
 if (-not (Test-Path -LiteralPath $taskJar)) { throw 'Run mvn package first.' }
 $taskArgs = @('-cp', $taskJar, 'org.matsim.agentic.MorningReplay',

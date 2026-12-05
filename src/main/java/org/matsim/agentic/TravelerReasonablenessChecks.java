@@ -14,9 +14,9 @@ import java.util.concurrent.Callable;
 import java.util.regex.*;
 import java.util.zip.*;
 
-/** Small, explicitly controlled Java v9 experiments; no Python agent service. */
-@Command(name="v9-reasonableness", mixinStandardHelpOptions=true)
-public final class V9ReasonablenessExperiments implements Callable<Integer> {
+/** Controlled traveler decision and memory diagnostics for the Java implementation. */
+@Command(name="traveler-reasonableness", mixinStandardHelpOptions=true)
+public final class TravelerReasonablenessChecks implements Callable<Integer> {
     @Option(names="--experiment", defaultValue="all", description="b1 | memory | all") String experiment;
     @Option(names="--mode", defaultValue="mock", description="mock (plumbing only) | api (DeepSeek)") String mode;
     @Option(names="--output", required=true) Path output;
@@ -27,14 +27,14 @@ public final class V9ReasonablenessExperiments implements Callable<Integer> {
     @Option(names="--max-requests", defaultValue="200") int maxRequests;
     @Option(names="--timeout-seconds", defaultValue="180") int timeout;
     @Option(names="--min-excess-seconds", defaultValue="600") double minExcess;
-    @Option(names="--source-run", description="Reuse a completed five-day Java source directory with v9 contexts, trips and memory updates") Path sourceRun;
+    @Option(names="--source-run", description="Reuse a completed five-day Java source directory with traveler contexts, trips and memory updates") Path sourceRun;
     private static final String TARGET="36261_1/0", ROUTE="c0";
     private static final double DEPARTURE=27574.0;
     private AgenticConfig config;
     private LlmUsageTracker usage;
     private MorningRequestBudget budget;
 
-    public static void main(String[] args) { System.exit(new CommandLine(new V9ReasonablenessExperiments()).execute(args)); }
+    public static void main(String[] args) { System.exit(new CommandLine(new TravelerReasonablenessChecks()).execute(args)); }
 
     @Override public Integer call() throws Exception {
         if (!Set.of("b1","memory","all").contains(experiment) || !Set.of("mock","api").contains(mode)
@@ -71,7 +71,7 @@ public final class V9ReasonablenessExperiments implements Callable<Integer> {
         }
     }
 
-    private LlmClient live() { return mode.equals("mock") ? V9ReasonablenessExperiments::mockComplete : new DeepSeekClient(config,usage); }
+    private LlmClient live() { return mode.equals("mock") ? TravelerReasonablenessChecks::mockComplete : new DeepSeekClient(config,usage); }
     private static LlmResponse mockComplete(String role,String system,String user) {
         if (role.equals("traveler_memory")) return new LlmResponse("{\"memory\":\"Mock note: I experienced a trip.\"}",0,0,0,0);
         Matcher r=Pattern.compile("AVAILABLE ACTIONS FOR THIS TRIP: (\\[[^\\n]+?\\])").matcher(user);
@@ -208,7 +208,7 @@ public final class V9ReasonablenessExperiments implements Callable<Integer> {
                 "--timeout-seconds",Integer.toString(timeout),"--repair-attempts",Integer.toString(attempts),"--max-requests",Integer.toString(maxRequests));
         runner.llmConfig.apiKey=config.apiKey;
         runner.clientFactory=(cfgModel,tracker)-> {
-            LlmClient delegate=mode.equals("mock") ? V9ReasonablenessExperiments::mockComplete : new DeepSeekClient(cfgModel,tracker);
+            LlmClient delegate=mode.equals("mock") ? TravelerReasonablenessChecks::mockComplete : new DeepSeekClient(cfgModel,tracker);
             return new LlmClient() {
                 public LlmResponse complete(String role,String system,String user) {return complete(role,system,user,null);}
                 public LlmResponse complete(String role,String system,String user,Map<String,Object> schema) {

@@ -26,13 +26,20 @@ jobs:
       - name: Check documentation links and analysis scripts
         shell: bash
         run: |
-          python scripts/check_local_links.py
+          python scripts/ci/check_local_links.py
           python -m unittest discover -s tests
+      - name: Test Slurm launchers
+        if: runner.os == 'Linux'
+        shell: bash
+        run: |
+          bash tests/test_qwen_service_launcher.sh
+          bash tests/test_hpc_manager_service.sh
+          bash tests/test_single_job_llm_matsim.sh
       - name: Test and package
         shell: bash
         run: bash ./mvnw --batch-mode clean package
       - name: Test experiment runner
         if: runner.os == 'Windows'
         shell: pwsh
-        run: ./scripts/test_run_public_experiment.ps1
+        run: ./tests/test_run_public_experiment.ps1
       # Synthetic QSim tests require no redistributed Sioux Falls input or API key.

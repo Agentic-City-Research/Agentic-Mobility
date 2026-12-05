@@ -2,10 +2,10 @@
 param()
 $ErrorActionPreference = 'Stop'
 $taskTestRoot = Join-Path (Split-Path -Parent $PSScriptRoot) ('tmp/run-script-tests-' + [guid]::NewGuid().ToString('N'))
-$taskScripts = Join-Path $taskTestRoot 'scripts'
+$taskScripts = Join-Path $taskTestRoot 'scripts/run'
 [IO.Directory]::CreateDirectory($taskScripts) | Out-Null
 $taskRunner = Join-Path $taskScripts 'run_public_experiment.ps1'
-Copy-Item -LiteralPath (Join-Path $PSScriptRoot 'run_public_experiment.ps1') -Destination $taskRunner
+Copy-Item -LiteralPath (Join-Path (Split-Path -Parent $PSScriptRoot) 'scripts/run/run_public_experiment.ps1') -Destination $taskRunner
 $taskSourceJar = Join-Path $taskTestRoot 'matsim-example-project-0.0.1-SNAPSHOT.jar'
 $taskFakeJava = Join-Path $taskTestRoot 'fake-java.ps1'
 @'

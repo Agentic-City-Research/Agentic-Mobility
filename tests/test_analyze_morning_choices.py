@@ -7,7 +7,7 @@ import tempfile
 import unittest
 
 
-SCRIPT = Path(__file__).resolve().parents[1] / "scripts" / "analyze_morning_choices.py"
+SCRIPT = Path(__file__).resolve().parents[1] / "scripts" / "analysis" / "analyze_morning_choices.py"
 
 
 class AnalyzeMorningChoicesTest(unittest.TestCase):
