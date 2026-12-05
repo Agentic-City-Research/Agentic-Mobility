@@ -301,24 +301,19 @@ New to the project? Start with [Quickstart](docs/guides/quickstart.md) or browse
 
 
 
-<a id="open-research-questions"></a>
 <a id="community--contributing"></a>
-## 🤝 Open Research Questions & Community
+## 🤝 Community & Contributing
 
-AgenticMobility is an open research testbed. We welcome collaborations, replications, and extensions around the following open questions:
+Working on multi-AI-agent mobility, travel behavior, or urban simulation?
 
-| Open Research Question | Relevant Communities | Starting Point |
-| :--- | :--- | :--- |
-| **Why do LLM travelers cluster at the earliest departure slot on Day 1?** *(grid bounds, list order, vs. implicit arrival risk)* | Behavioral modeling, LLM evaluation | Frozen-context prompt ablations on Day 1 inputs |
-| **Do different LLMs develop distinct commuting habits and memory biases?** | Multi-agent AI, agent memory researchers | Swap `--model` under fixed seeds & candidate sets |
-| **When do macro-stable AI traffic systems approach (or stay far from) dynamic user equilibrium?** | Traffic assignment, game theory, complex systems | Multi-day held-out unilateral QSim replay |
-| **Can AI pricing managers reduce peak congestion without shifting queues to network entry?** | Traffic flow theory, transport policy | Coupled link-delay + entry-queue + equity metrics |
-| **How faithfully do LLM mobility dynamics align with empirical human travel data?** | Travel behavior & econometrics | Calibration against stated/revealed preference datasets |
-| **Do these collective patterns persist across larger, multi-modal city networks?** | MATSim users, urban computing teams | Contributing new MATSim scenarios & modes |
+- Join [GitHub Discussions](https://github.com/Agentic-City-Research/Agentic-Mobility/discussions) to ask questions, share findings, and connect with the community.
+- Propose new features, scenarios, or open research directions through an [idea issue](https://github.com/Agentic-City-Research/Agentic-Mobility/issues/new?template=02-idea.yml).
+- Share a replication, benchmark, or ablation study via an [experiment issue](https://github.com/Agentic-City-Research/Agentic-Mobility/issues/new?template=03-experiment.yml).
+- Report bugs or reproducibility problems with a [bug report](https://github.com/Agentic-City-Research/Agentic-Mobility/issues/new?template=01-bug.yml).
+- Start contributing with the [contribution guide](CONTRIBUTING.md).
+- Explore related projects across the [AgenticCity](https://github.com/Agentic-City-Research) organization.
 
-💬 [Join Discussions & propose a study](https://github.com/Agentic-City-Research/Agentic-Mobility/discussions) · 🛠️ [Contribution guide](CONTRIBUTING.md) · 🐛 [Report an issue](https://github.com/Agentic-City-Research/Agentic-Mobility/issues)
-
-⭐ If AgenticMobility is useful to your research, consider starring the repository.
+If AgenticMobility looks useful to your research, please give it a ⭐ — it helps the community discover and contribute to the project.
 
 
 
