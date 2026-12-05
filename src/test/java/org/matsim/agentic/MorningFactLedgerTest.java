@@ -53,12 +53,12 @@ class MorningFactLedgerTest {
         var view = MorningFactLedger.build(List.of(experience), 0);
         var context = new MorningRoutePolicy.Context(1, "trip", "person", "home", "work", 25200, 27000.0,
                 Map.of(), Map.of(), List.of(option), List.of(experience), null, "note", 0, null, List.of(), view);
-        var branch = V9ReasonablenessExperiments.branch(context, false, false, true);
+        var branch = TravelerReasonablenessChecks.branch(context, false, false, true);
         assertTrue(branch.history().isEmpty());
         assertEquals("", branch.memorySummary());
         assertTrue(new MorningPromptRenderer().render(branch).contains("STRUCTURED PERSONAL EXECUTION LEDGER"));
         assertNotNull(MorningPromptRenderer.order(branch, "reverse", 1).ledger());
-        assertFalse(new MorningPromptRenderer().render(V9ReasonablenessExperiments.branch(context, true, true, false))
+        assertFalse(new MorningPromptRenderer().render(TravelerReasonablenessChecks.branch(context, true, true, false))
                 .contains("STRUCTURED PERSONAL EXECUTION LEDGER"));
     }
     @Test void javaLoopPassesLedgerToBothStagesWithoutFutureFacts() throws Exception {

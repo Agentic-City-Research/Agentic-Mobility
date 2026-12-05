@@ -7,7 +7,7 @@ import unittest
 from unittest.mock import patch
 
 
-SCRIPT = Path(__file__).resolve().parents[1] / "scripts" / "check_local_links.py"
+SCRIPT = Path(__file__).resolve().parents[1] / "scripts" / "ci" / "check_local_links.py"
 spec = importlib.util.spec_from_file_location("check_local_links", SCRIPT)
 checker = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(checker)

@@ -23,7 +23,7 @@ param(
 )
 
 $ErrorActionPreference = 'Stop'
-$projectRoot = Split-Path -Parent $PSScriptRoot
+$projectRoot = Split-Path -Parent (Split-Path -Parent $PSScriptRoot)
 $jar = Join-Path $projectRoot 'matsim-example-project-0.0.1-SNAPSHOT.jar'
 $app = 'org.matsim.agentic.MorningExperiment'
 $config = Join-Path $projectRoot 'scenarios/SiouxFalls-public/config.xml'

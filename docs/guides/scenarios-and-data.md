@@ -26,10 +26,10 @@ The repository identifies its distributed files by SHA-256. These hashes establi
 | [`Siouxfalls_network_Car.xml.gz`](../../scenarios/Souix%20Falls%202014/Siouxfalls_network_Car.xml.gz) | Directed car network. |
 | [`Siouxfalls_facilities.xml.gz`](../../scenarios/Souix%20Falls%202014/Siouxfalls_facilities.xml.gz) | Activity facilities and their spatial/activity information. |
 | [`Siouxfalls_population_100pct.xml.gz`](../../scenarios/Souix%20Falls%202014/Siouxfalls_population_100pct.xml.gz) | Restored original-demand population. |
-| [`Siouxfalls_population_200pct.xml.gz`](../../scenarios/Souix%20Falls%202014/Siouxfalls_population_200pct.xml.gz) | Published doubled-demand population lineage. |
+| [`Siouxfalls_population_200pct.xml.gz`](../../scenarios/Souix%20Falls%202014/Siouxfalls_population_200pct.xml.gz) | Published doubled-demand population and the default input of the distributed configuration. |
 | [`Siouxfalls_config.xml.orig`](../../scenarios/Souix%20Falls%202014/Siouxfalls_config.xml.orig) | Historical configuration reference; use the current public configuration for the current interface. |
 
-The source directory is spelled **`Souix Falls 2014`**. Preserve this exact directory name and its spaces when using the supplied configuration. JSON fixed-policy files and replay settings are project experiment inputs, not upstream validated policy recommendations.
+The [scenario inventory](../../scenarios/README.md) explains the spelling of `Souix Falls 2014` and why both populations are included. The [fixed-toll policies](../../scenarios/SiouxFalls-public/fixed-tolls/README.md) and [replay model settings](../../config/replay-models.example.json) belong to this project's experiments.
 
 ### Input inventory
 

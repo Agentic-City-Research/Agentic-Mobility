@@ -1,16 +1,16 @@
 #!/usr/bin/env bash
-# Submit matched arms of the same seed. Example: bash scripts/submit_social_tolls.sh 4711 A B C
+# Submit matched arms of the same seed. Example: bash scripts/experiments/submit_social_tolls.sh 4711 A B C
 set -Eeuo pipefail
 smoke=0
 if [[ "${1:-}" == --smoke ]]; then smoke=1; shift; fi
-[[ $# -ge 2 && $1 =~ ^[0-9]+$ ]] || { echo 'Usage: bash scripts/submit_social_tolls.sh [--smoke] SEED A [B] [C]' >&2; exit 2; }
+[[ $# -ge 2 && $1 =~ ^[0-9]+$ ]] || { echo 'Usage: bash scripts/experiments/submit_social_tolls.sh [--smoke] SEED A [B] [C]' >&2; exit 2; }
 export SEED="$1"; shift
 declare -A seen=()
 for arm in "$@"; do
     [[ "$arm" =~ ^[ABC]$ && -z "${seen[$arm]:-}" ]] || { echo "Invalid or duplicate arm: $arm" >&2; exit 2; }
     seen[$arm]=1
 done
-export PROJECT_DIR="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")/.." && pwd -P)"
+export PROJECT_DIR="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")/../.." && pwd -P)"
 cd "$PROJECT_DIR"
 export JAR="${JAR:-$PROJECT_DIR/agenticmobility-social-tolls.jar}"
 if [[ "${SAMPLE_RATE:-0.1}" != 0.1 && -z "${CONFIG:-}" ]]; then
@@ -18,7 +18,7 @@ if [[ "${SAMPLE_RATE:-0.1}" != 0.1 && -z "${CONFIG:-}" ]]; then
 fi
 export CONFIG="${CONFIG:-$PROJECT_DIR/scenarios/SiouxFalls-public/config-social-tolls-pct10.xml}"
 export CANDIDATE_FILE="${CANDIDATE_FILE:-$PROJECT_DIR/cache/candidates_100.jsonl.gz}"
-policy="$PROJECT_DIR/scenarios/SiouxFalls-public/fixed-tolls-seed4711-day50.json"
+policy="$PROJECT_DIR/scenarios/SiouxFalls-public/fixed-tolls/fixed-tolls-seed4711-day50.json"
 for path in "$JAR" "$CONFIG" "$CANDIDATE_FILE" "$policy"; do [[ -s "$path" ]] || { echo "Missing $path" >&2; exit 2; }; done
 export SAMPLE_RATE="${SAMPLE_RATE:-0.1}" DAYS=60 LLM_AGENTS=all TRAVELER_SCOPE=morning DEMAND=100
 export POPULATION_SEED=6021 INFORMATION_SEED=6021 INFORMED_SHARE=0.5
@@ -42,5 +42,5 @@ for arm in "$@"; do
     [[ "$arm" == A ]] || export FIXED_TOLL_POLICY="$policy"
     [[ "$arm" != C ]] || export FIXED_TOLL_WITHDRAWAL_DAY="$withdraw"
     echo "arm=$arm seed=$SEED output=$OUTPUT_DIR"
-    sbatch --export=ALL --job-name="social-${SEED}-${arm}" "$PROJECT_DIR/scripts/run_single_job_llm_matsim.slurm"
+    sbatch --export=ALL --job-name="social-${SEED}-${arm}" "$PROJECT_DIR/scripts/hpc/run_single_job_llm_matsim.slurm"
 done

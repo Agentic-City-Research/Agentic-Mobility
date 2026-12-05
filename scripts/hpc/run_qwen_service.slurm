@@ -13,15 +13,16 @@
 set -euo pipefail
 fail() { printf 'ERROR: %s\n' "$*" >&2; exit 1; }
 
-# Defaults retained from the supplied 100-day, 200-person Qwen3.5 experiment.
+# Defaults for the Qwen 3.5 service and sampled experiment.
 DAYS="${DAYS:-100}"
 LLM_AGENTS="${LLM_AGENTS:-200}"
 MAX_REQUESTS="${MAX_REQUESTS:-40000000}"
 CONCURRENCY="${CONCURRENCY:-60}"
 SEED="${SEED:-9261}"
 DEMAND="${DEMAND:-100}"
-SAMPLE_RATE="${SAMPLE_RATE:-0.1}"
+SAMPLE_RATE="${SAMPLE_RATE-0.1}"
 POPULATION_SEED="${POPULATION_SEED:-${SAMPLE_SEED:-4711}}"
+PROFILE_SEED="${PROFILE_SEED:-$POPULATION_SEED}"
 ENABLE_MANAGER="${ENABLE_MANAGER:-0}"
 NATIVE_TIME_MUTATION="${NATIVE_TIME_MUTATION:-1}"
 MANAGER_MAX_OUTPUT_TOKENS="${MANAGER_MAX_OUTPUT_TOKENS:-8192}"
@@ -33,6 +34,11 @@ INFORMATION_SEED="${INFORMATION_SEED:-$POPULATION_SEED}"
 TOLL_HISTORY_BIN_SECONDS="${TOLL_HISTORY_BIN_SECONDS:-3600}"
 MEMORY_MODE="${MEMORY_MODE:-llm}"
 MAX_OUTPUT_TOKENS="${MAX_OUTPUT_TOKENS:-1024}"
+MEMORY_MAX_CHARS="${MEMORY_MAX_CHARS:-500}"
+MEMORY_MAX_OUTPUT_TOKENS="${MEMORY_MAX_OUTPUT_TOKENS:-1024}"
+REPAIR_ATTEMPTS="${REPAIR_ATTEMPTS:-3}"
+TIMEOUT_SECONDS="${TIMEOUT_SECONDS:-300}"
+LLM_STALL_SECONDS="${LLM_STALL_SECONDS:-900}"
 REASON_MAX_CHARS="${REASON_MAX_CHARS:-120}"
 TRAVELER_REFLECTION_INTERVAL="${TRAVELER_REFLECTION_INTERVAL:-5}"
 HISTORY_WINDOW="${HISTORY_WINDOW:-$TRAVELER_REFLECTION_INTERVAL}"
@@ -59,7 +65,7 @@ JAR="${JAR:-$PROJECT_DIR/matsim-example-project-0.0.1-SNAPSHOT.jar}"
 CONFIG="${CONFIG:-$PROJECT_DIR/scenarios/SiouxFalls-public/config.xml}"
 JAVA_BIN="${JAVA_BIN:-$(command -v java || true)}"
 JAVA_HEAP="${JAVA_HEAP:-12g}"
-PYTHON_BIN="${PYTHON_BIN:-python3}"
+PYTHON_BIN="$(command -v "${PYTHON_BIN:-python3}")" || fail "Python interpreter not found."
 API_KEY_FILE="${API_KEY_FILE:-$HOME/.vllm_api_key}"
 
 # These values identify the existing server, not the model checkpoint directory.
@@ -102,8 +108,9 @@ done
 [[ "$RESPONSE_FORMAT" == json_schema || "$RESPONSE_FORMAT" == json_object || "$RESPONSE_FORMAT" == omit ]] || fail 'Invalid RESPONSE_FORMAT.'
 "$PYTHON_BIN" -c '
 import json, math, sys
-rate, share = map(float, sys.argv[1:3])
-if not (math.isfinite(rate) and 0 < rate <= 1):
+rate = float(sys.argv[1]) if sys.argv[1] else None
+share = float(sys.argv[2])
+if rate is not None and not (math.isfinite(rate) and 0 < rate <= 1):
     raise SystemExit("SAMPLE_RATE must be in (0,1].")
 if not (math.isfinite(share) and 0 <= share <= 1):
     raise SystemExit("INFORMED_SHARE must be in [0,1].")
@@ -159,33 +166,39 @@ MANAGER_LABEL=noMgr
 [[ "$ENABLE_MANAGER" == 0 ]] || MANAGER_LABEL=mgr
 RUN_NAME="${RUN_DATE}_day${DAYS}_llm${LLM_AGENTS}_${MANAGER_LABEL}_seed${SEED}"
 MODEL_SLUG="${MODEL_NAME//[^a-zA-Z0-9._-]/_}"
-OUTPUT_ROOT="${OUTPUT_ROOT:-$PROJECT_DIR/output/hpc/$MODEL_SLUG/sample$SAMPLE_RATE}"
+sampling=(--sample-persons 0)
+population_label=full
+if [[ -n "$SAMPLE_RATE" ]]; then
+    sampling=(--sample-rate "$SAMPLE_RATE")
+    population_label="sample$SAMPLE_RATE"
+fi
+OUTPUT_ROOT="${OUTPUT_ROOT:-$PROJECT_DIR/output/hpc/$MODEL_SLUG/$population_label}"
 OUTPUT_DIR="${OUTPUT_DIR:-$OUTPUT_ROOT/job-${SLURM_JOB_ID}/$RUN_NAME}"
 [[ ! -e "$OUTPUT_DIR" ]] || fail "Output already exists: $OUTPUT_DIR"
 cd "$PROJECT_DIR"
 printf 'Qwen job/node: %s / %s\nAPI: %s\nModel: %s\n' "$QWEN_JOB_ID" "$QWEN_NODE" "$AGENTIC_BASE_URL" "$MODEL_NAME"
-printf 'Days: %s\nLLM people: %s\nDemand: %s%%\nPopulation sample rate k (flow=k; storage=k^0.75): %s\nManager: %s\nConcurrency: %s\n' \
-    "$DAYS" "$LLM_AGENTS" "$DEMAND" "$SAMPLE_RATE" "$ENABLE_MANAGER" "$CONCURRENCY"
+printf 'Days: %s\nLLM people: %s\nDemand: %s%%\nPopulation selection: %s\nManager: %s\nConcurrency: %s\n' \
+    "$DAYS" "$LLM_AGENTS" "$DEMAND" "$population_label" "$ENABLE_MANAGER" "$CONCURRENCY"
 printf 'Population sampling seed: %s\nSimulation seed: %s\n' "$POPULATION_SEED" "$SEED"
 printf 'Information scope/share/seed: %s / %s / %s\nMemory: %s\nResponse format: %s\nOutput: %s\n' \
     "$INFORMATION_SCOPE" "$INFORMED_SHARE" "$INFORMATION_SEED" "$MEMORY_MODE" "$RESPONSE_FORMAT" "$OUTPUT_DIR"
 
 experiment_args=(
     --config "$CONFIG" --mode hybrid --policy llm
-    --days "$DAYS" --llm-agents "$LLM_AGENTS" --demand "$DEMAND" --sample-rate "$SAMPLE_RATE"
+    --days "$DAYS" --llm-agents "$LLM_AGENTS" --demand "$DEMAND" "${sampling[@]}"
     --population-seed "$POPULATION_SEED"
     --seed "$SEED" --run-date "$RUN_DATE" --output "$OUTPUT_DIR"
     --peak-start 25200 --peak-end 32400 --analysis-start 23400 --analysis-end 39600
     --informed-share "$INFORMED_SHARE" --information-scope "$INFORMATION_SCOPE"
     --information-seed "$INFORMATION_SEED" --toll-history-bin-seconds "$TOLL_HISTORY_BIN_SECONDS"
-    --concurrency "$CONCURRENCY" --repair-attempts 3 --timeout-seconds 300 --llm-stall-seconds 900
+    --concurrency "$CONCURRENCY" --repair-attempts "$REPAIR_ATTEMPTS" --timeout-seconds "$TIMEOUT_SECONDS" --llm-stall-seconds "$LLM_STALL_SECONDS"
     --max-requests "$MAX_REQUESTS" --model "$MODEL_NAME" --base-url "$AGENTIC_BASE_URL"
     --thinking omit --generation-params "$QWEN_GENERATION_PARAMS"
     --token-limit-field max_tokens --response-format "$RESPONSE_FORMAT"
     --max-output-tokens "$MAX_OUTPUT_TOKENS" --reason-max-chars "$REASON_MAX_CHARS"
-    --personal-profiles legacy --profile-seed "$POPULATION_SEED"
+    --personal-profiles legacy --profile-seed "$PROFILE_SEED"
     --departure-before-seconds "$DEPARTURE_BEFORE_SECONDS" --departure-after-seconds "$DEPARTURE_AFTER_SECONDS" --departure-step-seconds "$DEPARTURE_STEP_SECONDS"
-    --memory-mode "$MEMORY_MODE" --history-window "$HISTORY_WINDOW" --traveler-reflection-interval "$TRAVELER_REFLECTION_INTERVAL" --memory-max-chars 500 --memory-max-output-tokens 1024
+    --memory-mode "$MEMORY_MODE" --history-window "$HISTORY_WINDOW" --traveler-reflection-interval "$TRAVELER_REFLECTION_INTERVAL" --memory-max-chars "$MEMORY_MAX_CHARS" --memory-max-output-tokens "$MEMORY_MAX_OUTPUT_TOKENS"
     --candidate-order original --candidate-order-seed 0 --trip-output-interval 1 --context-samples 20
     --candidate-search-limit "$CANDIDATE_SEARCH_LIMIT" --candidate-pool-size "$CANDIDATE_POOL_SIZE"
     --candidate-max-time-ratio "$CANDIDATE_MAX_TIME_RATIO" --candidate-time-slack-seconds "$CANDIDATE_TIME_SLACK_SECONDS"
