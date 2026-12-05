@@ -22,9 +22,9 @@ The source attribution relies on existing project records and public source page
 
 ## Input checksums
 
-| File | Bytes | SHA-256 |
+| File | Bytes |
 | --- | ---: | --- |
-| `scenarios/Sioux Falls 2014/Siouxfalls_facilities.xml.gz` | 426022 | `6affe3962df39c1c1def993176298d199b7474dc9ebcf8aa53b64e2fa4319fbd` |
-| `scenarios/Sioux Falls 2014/Siouxfalls_network_Car.xml.gz` | 8532 | `5cf9741ced77122b0971f7c2294770ede9af8d649d14ba905b9afbcc227083fb` |
-| `scenarios/Sioux Falls 2014/Siouxfalls_population_100pct.xml.gz` | 4501400 | `d888a3db7e2823f4c02f60b6f69462726470d163efd7bfa42261667bb35c036b` |
-| `scenarios/Sioux Falls 2014/Siouxfalls_population_200pct.xml.gz` | 5840027 | `f5f2d716560e45606b2a38c1d95c82abce0beff82762d6f3831021f2c619707c` |
+| `scenarios/Sioux Falls 2014/Siouxfalls_facilities.xml.gz` | 426022 |
+| `scenarios/Sioux Falls 2014/Siouxfalls_network_Car.xml.gz` | 8532 | 
+| `scenarios/Sioux Falls 2014/Siouxfalls_population_100pct.xml.gz` | 4501400 | 
+| `scenarios/Sioux Falls 2014/Siouxfalls_population_200pct.xml.gz` | 5840027 | 
