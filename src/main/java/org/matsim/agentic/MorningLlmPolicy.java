@@ -11,7 +11,7 @@ final class MorningLlmPolicy implements MorningRoutePolicy {
     private final int repairAttempts, reasonMaxChars;
     private final MorningRequestBudget budget;
     private final Map<String, Object> modelSettings;
-    private final MorningPromptRenderer renderer = new MorningPromptRenderer();
+    private final MorningPromptRenderer renderer;
     private MorningSemanticReview semanticReview;
     private final AtomicLong attemptedCalls = new AtomicLong();
 
@@ -27,19 +27,25 @@ final class MorningLlmPolicy implements MorningRoutePolicy {
     }
     MorningLlmPolicy(LlmClient client, OutputWriter output, int repairAttempts,
                      int reasonMaxChars, Map<String, Object> modelSettings, MorningRequestBudget budget) {
+        this(client, output, repairAttempts, reasonMaxChars, modelSettings, budget, new MorningPromptRenderer());
+    }
+    MorningLlmPolicy(LlmClient client, OutputWriter output, int repairAttempts,
+                     int reasonMaxChars, Map<String, Object> modelSettings, MorningRequestBudget budget, MorningPromptRenderer renderer) {
         if (repairAttempts < 1 || reasonMaxChars < 1) throw new IllegalArgumentException("Invalid LLM policy limits");
         this.client = client; this.output = output; this.repairAttempts = repairAttempts;
         this.budget = budget; this.reasonMaxChars = reasonMaxChars;
         this.modelSettings = Collections.unmodifiableMap(new LinkedHashMap<>(modelSettings));
+        this.renderer = renderer;
     }
     long attemptedCalls() { return attemptedCalls.get(); }
     void setSemanticReview(MorningSemanticReview review) { semanticReview=review; }
 
     @Override public Decision choose(Context context) {
         boolean joint = !context.departureOptions().isEmpty();
-        String basePrompt = renderer.render(context), system = renderer.system(reasonMaxChars, joint);
+        String basePrompt = renderer.render(context), system = renderer.system(reasonMaxChars, context);
         List<String> routeIds = context.candidates().stream().map(Option::routeId).toList();
         var departures = context.departureOptions().stream().map(DepartureOption::departureSeconds).toList();
+        var displayedDepartures = renderer.displayedDepartures(context).stream().map(DepartureOption::departureSeconds).toList();
         var schema = MorningOutputContract.choice(routeIds, reasonMaxChars, departures);
         var requestSettings = MorningOutputContract.requestSettings(modelSettings, schema);
         String error = null;
@@ -53,15 +59,16 @@ final class MorningLlmPolicy implements MorningRoutePolicy {
             String user = basePrompt + (error == null ? "" : "\nYour previous response was invalid. " + error
                     + "\nAllowed routeId values are exactly " + Json.write(routeIds)
                     + ". Do not follow old notes that suggest an unavailable route. "
-                    + (joint ? "Allowed departureSeconds: " + Json.write(departures) + ". Return routeId, departureSeconds and reason" : "Return only routeId and one short reason")
+                    + (joint ? "Allowed departureSeconds: " + Json.write(displayedDepartures) + ". Return routeId, departureSeconds and reason" : "Return only routeId and one short reason")
                     + " (at most " + reasonMaxChars + " characters); finish the JSON object. All trip facts remain unchanged.");
             Map<String, Object> log = new LinkedHashMap<>();
             log.put("day", context.day()); log.put("tripId", context.tripId()); log.put("personId", context.personId());
-            log.put("attempt", attempt); log.put("repairCount", attempt - 1); log.put("templateVersion", MorningPromptRenderer.VERSION);
+            log.put("attempt", attempt); log.put("repairCount", attempt - 1); log.put("templateVersion", MorningPromptRenderer.version(context));
             log.put("contextHash", contextHash); log.put("basePromptHash", promptHash);
             log.put("system", system); log.put("user", user); log.put("modelSettings", requestSettings);
             log.put("outputContractVersion", MorningOutputContract.VERSION); log.put("outputSchema", schema);
             log.put("candidateOrder", routeIds); log.put("candidateCount", routeIds.size());
+            if (joint) log.put("displayedDepartureSeconds", displayedDepartures);
             log.put("routeChoiceEligible", routeIds.size() > 1);
             log.put("memoryUnknownRouteReferences", MorningOutputContract.unknownRouteReferences(context.memorySummary(), routeIds));
             long callStart = System.nanoTime();
@@ -102,6 +109,7 @@ final class MorningLlmPolicy implements MorningRoutePolicy {
                 result.put("repairCount", attempt - 1); result.put("calls", attempt); result.put("elapsedMillis", elapsed(started));
                 result.put("contextHash", contextHash); result.put("basePromptHash", promptHash);
                 result.put("modelSettings", requestSettings); result.put("candidateOrder", routeIds);
+                if (joint) result.put("displayedDepartureSeconds", displayedDepartures);
                 result.put("outputContractVersion", MorningOutputContract.VERSION); result.put("outputSchema", schema);
                 result.put("candidateCount", routeIds.size()); result.put("routeChoiceEligible", routeIds.size() > 1);
                 MorningOutputContract.responseMetadata(result, response);

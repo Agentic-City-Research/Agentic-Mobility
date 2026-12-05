@@ -49,7 +49,7 @@
     <param name="mainMode" value="car" />
     <param name="removeStuckVehicles" value="false" />
     <param name="insertingWaitingVehiclesBeforeDrivingVehicles" value="false" />
-    <param name="stuckTime" value="50" />
+    <param name="stuckTime" value="100" />
     <param name="vehiclesSource" value="defaultVehicle" />
   </module>
   <module name="timeAllocationMutator">
@@ -58,7 +58,7 @@
   </module>
   <module name="replanning">
     <param name="maxAgentPlanMemorySize" value="6" />
-    <param name="fractionOfIterationsToDisableInnovation" value="0.90" />
+    <param name="fractionOfIterationsToDisableInnovation" value="0.95" />
     <parameterset type="strategysettings">
       <param name="strategyName" value="ChangeExpBeta" />
       <param name="weight" value="0.7" />

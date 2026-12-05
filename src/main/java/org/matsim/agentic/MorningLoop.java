@@ -5,7 +5,6 @@ import org.matsim.api.core.v01.population.*;
 import org.matsim.core.controler.events.*;
 import org.matsim.core.controler.listener.*;
 import org.matsim.core.population.routes.NetworkRoute;
-import org.matsim.core.trafficmonitoring.TravelTimeCalculator;
 
 import java.nio.file.Path;
 import java.time.Duration;
@@ -29,7 +28,6 @@ final class MorningLoop implements StartupListener, IterationStartsListener, Rep
     private ExecutorService pool;
     private ScheduledExecutorService managerReflectionPool;
     private final MorningObservations observations;
-    private final TravelTimeCalculator travelTimes;
     private final Map<String, Object> manifest;
     private OutputWriter output;
     private int daysCompleted;
@@ -39,20 +37,23 @@ final class MorningLoop implements StartupListener, IterationStartsListener, Rep
 
     MorningLoop(Scenario scenario, MorningExperiment settings, MorningCohort cohort,
                 MorningRoutePolicy policy, MorningObservations observations,
-                TravelTimeCalculator times, Map<String, Object> manifest) {
-        this(scenario, settings, cohort, policy, observations, times, manifest, null);
+                Map<String, Object> manifest) {
+        this(scenario, settings, cohort, policy, observations, manifest, null);
     }
 
     MorningLoop(Scenario scenario, MorningExperiment settings, MorningCohort cohort,
                 MorningRoutePolicy policy, MorningObservations observations,
-                TravelTimeCalculator times, Map<String, Object> manifest, MorningTollSystem tolls) {
+                Map<String, Object> manifest, MorningTollSystem tolls) {
         this.scenario = scenario; this.settings = settings; this.cohort = cohort; this.policy = policy;
         this.tolls = tolls;
         if (cohort.information == null) cohort.configureInformation(cohort.controlledPersons, settings.informedShare,
                 settings.informationSeed == null ? scenario.getConfig().global().getRandomSeed() : settings.informationSeed,
                 settings.tollHistoryBinSeconds);
         if (tolls != null) tolls.setInformation(cohort.information);
-        this.observations = observations; travelTimes = times; this.manifest = new LinkedHashMap<>(manifest);
+        this.observations = observations;
+        this.manifest = new LinkedHashMap<>(manifest);
+        if (settings.historicalEta()) observations.navigation = new MorningNavigationEta(scenario.getNetwork(),
+                scenario.getConfig().qsim().getEndTime().seconds(), settings.etaWindowDays, settings.etaBinSeconds, settings.etaMinSamples);
         usage = new LlmUsageTracker(settings.maxRequests);
         budget = new MorningRequestBudget(settings.maxRequests);
     }
@@ -61,7 +62,8 @@ final class MorningLoop implements StartupListener, IterationStartsListener, Rep
         try { output = new OutputWriter(Path.of(scenario.getConfig().controller().getOutputDirectory(), "morning"), true); }
         catch (java.io.IOException e) { throw new IllegalStateException(e); }
         if (settings.pythonAgentUrl != null) {
-            pythonBridge = new PythonTravelerBridge(settings.pythonAgentUrl, settings.timeoutSeconds, settings.llmConfig.reasonMaxChars);
+            pythonBridge = new PythonTravelerBridge(settings.pythonAgentUrl, settings.timeoutSeconds, settings.llmConfig.reasonMaxChars,
+                    new MorningPromptRenderer(settings.departureOrder, settings.departureOrderSeed));
             var service = pythonBridge.describe();
             String expected = switch (settings.pythonBackend) {
                 case "baseline" -> "first_legal_action_baseline";
@@ -120,7 +122,8 @@ final class MorningLoop implements StartupListener, IterationStartsListener, Rep
         }
         if (settings.policyName.equals("llm") && pythonBridge == null && !cohort.controlledPersons.isEmpty()) {
             if (policy == null) policy = new MorningLlmPolicy(settings.clientFactory.apply(settings.llmConfig, usage), output,
-                    settings.repairAttempts, settings.llmConfig.reasonMaxChars, settings.llmConfig.publicModelSettings(), budget);
+                    settings.repairAttempts, settings.llmConfig.reasonMaxChars, settings.llmConfig.publicModelSettings(), budget,
+                    new MorningPromptRenderer(settings.departureOrder, settings.departureOrderSeed));
             var memoryConfig = settings.llmConfig.withOutputLimit(settings.memoryMaxOutputTokens);
             memoryUpdater = new MorningMemoryUpdater(settings.clientFactory.apply(memoryConfig, usage), output,
                     settings.repairAttempts, settings.memoryMaxChars, memoryConfig.publicModelSettings(), budget);
@@ -202,13 +205,20 @@ final class MorningLoop implements StartupListener, IterationStartsListener, Rep
                 tolls.setPolicy(settings.fixedTollPolicy.policy(), 1);
                 output.appendLine("policies.jsonl", tolls.state().toJson());
             }
-            output.appendLine("policy-applications.jsonl", Map.of("day", day, "simulationDay", day - first + 1,
+            boolean fixedWithdrawal = settings.fixedTollWithdrawalDay != null && day == settings.fixedTollWithdrawalDay;
+            if (fixedWithdrawal) {
+                tolls.setPolicy(TollPolicy.empty(day), tolls.state().version() + 1);
+                output.appendLine("policies.jsonl", tolls.state().toJson());
+            }
+            var policyAudit = new LinkedHashMap<String, Object>(Map.of("day", day, "simulationDay", day - first + 1,
                     "policyId", tolls.state().policyId(), "policyVersion", tolls.state().version(),
                     "policyFingerprint", tolls.state().policy().fingerprint(),
                     "effectiveFromDay", tolls.state().policy().day(), "pricingMode", settings.pricingMode(),
                     "fixedPolicyActivatedToday", settings.fixedTollsEnabled() && day == settings.fixedTollPolicy.policy().day(),
                     "automaticSafetyWithdrawalToday",safetyWithdrawal,
                     "scheduledUpdate", manager != null && MorningManager.updateDay(day, first, settings.managerUpdateInterval)));
+            policyAudit.put("fixedPolicyWithdrawnToday", fixedWithdrawal);
+            output.appendLine("policy-applications.jsonl", policyAudit);
             output.flush();
         }
         // The first iteration has no ReplanningEvent. PrepareForSim has already routed it.
@@ -236,6 +246,7 @@ final class MorningLoop implements StartupListener, IterationStartsListener, Rep
 
     private void prepareForDay(int day) {
         prepared = false;
+        if (observations.navigation != null) observations.navigation.freezeForDay(day);
         if (settings.fixesTimes()) cohort.restorePlannedTimes();
         Map<MorningCohort.Member, MorningRoutePolicy.Context> contexts = new LinkedHashMap<>();
         for (var member : cohort.members.values()) {
@@ -340,8 +351,7 @@ final class MorningLoop implements StartupListener, IterationStartsListener, Rep
             member.switched = member.previousFingerprint != null && !member.previousFingerprint.equals(fingerprint);
             member.previousFingerprint = fingerprint;
         }
-        // Research traffic accumulators do not provide traveler forecasts.
-        travelTimes.reset(day);
+        // Reset the event buffers, not the already frozen public navigation view.
         observations.reset(day);
         output.progress(Map.of("day", day, "phase", "routes_prepared", "daysCompleted", daysCompleted,
                 "cohortTrips", cohort.members.size(), "apiCalls", usage.requests()));
@@ -362,15 +372,23 @@ final class MorningLoop implements StartupListener, IterationStartsListener, Rep
         var departures = settings.jointTravelerContext() ? member.departureOptions.stream()
                 .map(t -> new MorningRoutePolicy.DepartureOption(t, optionsForDeparture(day, member, t))).toList()
                 : List.<MorningRoutePolicy.DepartureOption>of();
+        Map<String, Object> schedule = new LinkedHashMap<>(Map.of("activities", member.originalSchedule,
+                "deadlineIsHardConstraint", false,
+                "personalPreferencesSource", member.profile == null ? "input attributes only" : "input attributes plus fixed synthetic legacy profile; no numeric tolerance/value-of-time inferred",
+                "costUnits", "scenario monetary units, not an asserted real-world currency"));
+        if (settings.historicalEta()) {
+            var activity = scenario.getConfig().scoring().getActivityParams(member.destinationPurpose);
+            var opening = activity == null ? null : activity.getOpeningTime();
+            schedule.put(MorningPromptRenderer.DESTINATION_OPENING, opening == null || opening.isUndefined() ? null : opening.seconds());
+            schedule.put(MorningPromptRenderer.SHARED_TOLL_OBSERVATIONS, true);
+        }
         return new MorningRoutePolicy.Context(day, member.key, member.person.getId().toString(), member.originPurpose,
                 member.destinationPurpose, member.plannedDeparture, member.deadline, member.originalAttributes,
-                Map.of("activities", member.originalSchedule, "deadlineIsHardConstraint", false,
-                        "personalPreferencesSource", member.profile == null ? "input attributes only" : "input attributes plus fixed synthetic legacy profile; no numeric tolerance/value-of-time inferred",
-                        "costUnits", "scenario monetary units, not an asserted real-world currency"),
+                Collections.unmodifiableMap(schedule),
                 options, settings.policyName.equals("llm")
                         ? MorningPromptRenderer.decisionFacts(member.memory, day, settings.historyDays, settings.travelerReflectionInterval)
                         : MorningPromptRenderer.recentFacts(member.memory.recent(),day,false,settings.historyDays), member.profile, member.memory.summary(), member.memory.summaryDay(),
-                settings.jointTravelerContext() ? cohort.information.visibleForLlm(member.person.getId().toString(), day, tolls)
+                settings.jointTravelerContext() ? cohort.information.visibleForLlm(member.person.getId().toString(), day, tolls, settings.historicalEta())
                         : cohort.information.visible(member.person.getId().toString(), day), departures,
                 settings.travelerMemoryVariant.equals("ledger") ? MorningFactLedger.build(member.memory.all(), day-1) : null);
     }
@@ -395,6 +413,8 @@ final class MorningLoop implements StartupListener, IterationStartsListener, Rep
                 time += MatsimOdCandidates.freeFlow(link);
             }
             double estimate = time - carDeparture;
+            var navigation = observations.navigation == null ? null
+                    : observations.navigation.estimate(day, candidate.linkIds(), carDeparture, member.nonCarSeconds);
             var links = candidate.linkIds().stream().map(Object::toString).toList();
             var knowledge = settings.jointTravelerContext() ? cohort.information.pricingForLlm(member.person.getId().toString(), links, entryTimes,
                     -monetaryRate * distance(candidate), tolls, day) : cohort.information.pricing(member.person.getId().toString(), links, entryTimes,
@@ -402,11 +422,15 @@ final class MorningLoop implements StartupListener, IterationStartsListener, Rep
             Double estimatedToll = knowledge.unknownLinks().isEmpty() || knowledge.source().equals("personal_history_zero_prior") ? knowledge.knownTollSubtotal() : null;
             Double estimatedCost = estimatedToll == null ? null : knowledge.baseMonetaryCost() + estimatedToll;
             boolean announcement = tolls != null && cohort.information.informed(member.person.getId().toString());
+            // Match the current free-price display to the unpriced arm. Audits still retain the withdrawal version.
+            boolean withdrawn = settings.fixedTollWithdrawalDay != null && day >= settings.fixedTollWithdrawalDay;
             options.add(new MorningRoutePolicy.Option(candidate.id(), links,
-                    estimate, departure + member.nonCarSeconds + estimate, distance(candidate),
-                    estimatedCost, "static_free_flow", remembered.completedCount(), remembered.chosenCount(),
-                    null, remembered.lastExperiencedDay(), estimatedToll,
-                    announcement ? tolls.state().policyId() : null, announcement ? tolls.state().version() : 0, knowledge));
+                    navigation == null ? estimate : navigation.driveSeconds(),
+                    departure + (navigation == null ? member.nonCarSeconds + estimate : navigation.detail().doorSeconds()), distance(candidate),
+                    estimatedCost, navigation == null ? "static_free_flow" : navigation.source(), remembered.completedCount(), remembered.chosenCount(),
+                    navigation == null ? null : navigation.latestObservedDay(), remembered.lastExperiencedDay(), estimatedToll,
+                    announcement ? (withdrawn ? "no-toll" : tolls.state().policyId()) : null,
+                    announcement && !withdrawn ? tolls.state().version() : 0, knowledge, navigation == null ? null : navigation.detail()));
         }
         return List.copyOf(options);
     }
@@ -491,6 +515,21 @@ final class MorningLoop implements StartupListener, IterationStartsListener, Rep
                 archive.put("executedPolicyFingerprint", tolls.state().policy().fingerprint());
             }
             output.experience(archive); // Every cohort trip, every day, even when trips.jsonl is thinned.
+            if (observations.navigation != null && member.controlled) {
+                var option = member.previousContext.departureOptions().stream()
+                        .filter(d -> d.departureSeconds() == member.selectedDeparture).findFirst().orElseThrow().routes().stream()
+                        .filter(o -> o.routeId().equals(member.routeId)).findFirst().orElseThrow();
+                var eta = option.navigationEta();
+                var prediction = new LinkedHashMap<String, Object>();
+                prediction.put("day", day); prediction.put("tripId", member.key); prediction.put("routeId", member.routeId);
+                prediction.put("selectedDepartureSeconds", member.selectedDeparture); prediction.put("actualDepartureSeconds", result.departure);
+                prediction.put("etaSource", option.estimateSource()); prediction.put("latestObservedDay", option.forecastObservedDay());
+                prediction.put("eta", eta); prediction.put("forecastDriveSeconds", option.expectedCarSeconds());
+                prediction.put("forecastArrivalSeconds", option.expectedArrivalSeconds());
+                prediction.put("freeFlowDoorSeconds", member.nonCarSeconds + eta.freeFlowDriveSeconds());
+                prediction.put("actualDoorSeconds", doorSeconds); prediction.put("actualEntryWaitSeconds", result.preTrafficWaitSeconds());
+                output.appendLine("navigation-predictions.jsonl", prediction);
+            }
             if (doorSeconds != null) { completedOd++; doorTimes.add(doorSeconds); }
             if (member.destinationPurpose.equals("work") && result.arrival != null && member.deadline != null) {
                 workCompleted++; if (lateness > 0) workLate++;
@@ -601,6 +640,7 @@ final class MorningLoop implements StartupListener, IterationStartsListener, Rep
             }
         } else if(manager!=null) updateManagerMemory(day);
         // A day is complete only after its required reflections have finished.
+        if (observations.navigation != null) observations.navigation.commitCompletedDay(day, output);
         daysCompleted++;
     }
 
@@ -768,6 +808,7 @@ final class MorningLoop implements StartupListener, IterationStartsListener, Rep
                 expectedRows.put("experiences.jsonl", Math.multiplyExact(completedDays, (long)cohort.members.size()));
                 expectedRows.put("decisions.jsonl", controlledRecords);
                 expectedRows.put("executed-route-checks.jsonl", controlledRecords);
+                if (observations.navigation != null) expectedRows.put("navigation-predictions.jsonl", controlledRecords);
                 if (tolls != null) expectedRows.put("toll-observations.jsonl", totalPersonalTollObservations);
                 if (policy instanceof MorningMnlPolicy) {
                     expectedRows.put("baseline-contexts.jsonl", controlledRecords);

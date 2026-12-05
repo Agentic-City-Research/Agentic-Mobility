@@ -98,7 +98,7 @@ class MorningMnlPolicyTest {
         assertEquals(List.of(1,2,5), ints(first(directory.resolve("five-day/baseline-choices.jsonl")).get("historyDaysUsed")));
     }
 
-    @Test void qsimExecutesJointBaselineWithoutAnyModelAndStartsFromTheSameLlmContext() throws Exception {
+    @Test void qsimExecutesJointBaselineWithoutAnyModelAndKeepsTheSameDayZeroChoiceSetAsLlm() throws Exception {
         var fixture = new MorningPricingTest(); fixture.directory = directory;
         Path config = fixture.writeScenario(), baseline = directory.resolve("baseline"), llm = directory.resolve("llm");
         var settings = new MorningExperiment(); settings.llmConfig.apiKey = null;
@@ -120,7 +120,26 @@ class MorningMnlPolicyTest {
         assertEquals(0, run(llmSettings, config, llm, "--policy", "llm", "--days", "1"));
         var baselineContext = first(baseline.resolve("morning/baseline-contexts.jsonl.gz"));
         var llmContext = first(llm.resolve("morning/decision-contexts.jsonl.gz"));
-        assertEquals(llmContext, baselineContext, "Day-zero information/action context must be identical to LLM");
+        var coldStart = ((com.fasterxml.jackson.databind.node.ObjectNode)llmContext).deepCopy();
+        assertTrue(coldStart.at("/information/networkTrafficVisible").asBoolean());
+        ((com.fasterxml.jackson.databind.node.ObjectNode)coldStart.path("information")).put("networkTrafficVisible", false);
+        assertFalse(baselineContext.path("schedule").has(MorningPromptRenderer.DESTINATION_OPENING));
+        var promptSchedule = (com.fasterxml.jackson.databind.node.ObjectNode)coldStart.path("schedule");
+        assertTrue(promptSchedule.has(MorningPromptRenderer.DESTINATION_OPENING));
+        promptSchedule.remove(MorningPromptRenderer.DESTINATION_OPENING);
+        assertTrue(promptSchedule.path(MorningPromptRenderer.SHARED_TOLL_OBSERVATIONS).asBoolean());
+        promptSchedule.remove(MorningPromptRenderer.SHARED_TOLL_OBSERVATIONS);
+        var groups = new ArrayList<com.fasterxml.jackson.databind.JsonNode>();
+        groups.add(coldStart.path("candidates"));
+        coldStart.path("departureOptions").forEach(d -> groups.add(d.path("routes")));
+        for (var routes : groups) for (var node : routes) {
+            var route = (com.fasterxml.jackson.databind.node.ObjectNode)node;
+            assertEquals(MorningNavigationEta.FALLBACK, route.path("estimateSource").asText());
+            assertTrue(route.path("forecastObservedDay").isNull());
+            assertEquals(0.0, route.path("navigationEta").path("entryWaitSeconds").asDouble());
+            route.remove("navigationEta"); route.put("estimateSource", "static_free_flow");
+        }
+        assertEquals(baselineContext, coldStart, "Day-zero historical fallback keeps the same actions, times and toll facts");
         var manifest = Json.readTree(Files.readString(baseline.resolve("morning/manifest.json")));
         assertEquals("structured-recent-experience-and-personal-toll-observations", manifest.get("memoryMode").asText());
         assertTrue(manifest.get("memoryTemplate").isNull());

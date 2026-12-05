@@ -7,20 +7,6 @@ import java.util.Map;
  */
 public final class AgenticConfig {
 
-    public String configPath;
-    public String outputDirectory = "output";
-
-    public int days = 100;
-    public int llmAgents = 100;
-    public long seed = 42;
-    /** Fraction of the population to keep, in (0, 1]. 1.0 keeps everyone (default, unchanged). */
-    public double sample = 1.0;
-    /** Capacity scale factor; null means "follow sample". Explicit 1.0 = full network capacity. */
-    public Double capacityFactor = null;
-    public double informedShare = 0.5;
-    public int concurrency = 8;
-    public int repairAttempts = 3;
-
     public String model = envOr("AGENTIC_MODEL", "deepseek-flash");
     public String baseUrl = envOr("AGENTIC_BASE_URL", "https://api.deepseek.com");
     public String apiKey = System.getenv("AGENTIC_API_KEY");
@@ -36,24 +22,6 @@ public final class AgenticConfig {
     public int llmStallSeconds = envInt("AGENTIC_LLM_STALL_SECONDS", 600);
     public int maxOutputTokens = envInt("AGENTIC_MAX_OUTPUT_TOKENS", 4096);
     public int maxRequests = envInt("AGENTIC_MAX_REQUESTS", 25000);
-
-    public boolean noManager = false;
-    public boolean mock = false;
-    public boolean validateOnly = false;
-    public String profilesJson = null;
-    public Map<String, Map<String, Double>> profileWeights = null;
-
-    /** @return the 13 departure offsets (minutes) allowed by the grid: -60..+60 in steps of 10. */
-    public static int[] offsets() {
-        int[] o = new int[13];
-        for (int i = 0; i < 13; i++) o[i] = (i - 6) * 10;
-        return o;
-    }
-
-    /** @return true iff {@code offset} is a valid grid offset in minutes. */
-    public static boolean isGridOffset(int offset) {
-        return offset >= -60 && offset <= 60 && offset % 10 == 0;
-    }
 
     /** Effective request options, without credentials. Omit options unsupported by a provider. */
     public Map<String, Object> generationSettings() {
@@ -112,7 +80,6 @@ public final class AgenticConfig {
         copy.tokenLimitField = tokenLimitField; copy.responseFormat = responseFormat; copy.generationParams = generationParams;
         copy.reasonMaxChars = reasonMaxChars; copy.timeoutSeconds = timeoutSeconds;
         copy.llmStallSeconds = llmStallSeconds; copy.maxRequests = maxRequests; copy.maxOutputTokens = tokens;
-        copy.concurrency = concurrency; copy.repairAttempts = repairAttempts;
         copy.generationSettings();
         return copy;
     }

@@ -14,23 +14,29 @@ final class PythonTravelerBridge {
     private final String runId = UUID.randomUUID().toString();
     private final Duration timeout;
     private final int reasonMaxChars;
+    private final MorningPromptRenderer renderer;
     private final Map<String,String> proposals = new HashMap<>();
     private static final Set<String> VISIBLE_ATTRIBUTES = Set.of("age", "sex", "employment", "employed", "carAvail", "income", "incomeUnits", "lateToleranceMinutes", "valueOfTime", "preferences", "scheduleRequirements");
 
     private static void removeAnalysisFields(JsonNode node) {
         if (node.isObject()) {
-            ((ObjectNode)node).remove(List.of("experiencedCount", "chosenCount", "lastPersonalExperienceDay"));
+            ((ObjectNode)node).remove(List.of("experiencedCount", "chosenCount", "lastPersonalExperienceDay", "freeFlowDriveSeconds"));
             node.elements().forEachRemaining(PythonTravelerBridge::removeAnalysisFields);
         } else if (node.isArray()) node.elements().forEachRemaining(PythonTravelerBridge::removeAnalysisFields);
     }
 
     PythonTravelerBridge(String url, int timeoutSeconds, int reasonMaxChars) {
+        this(url, timeoutSeconds, reasonMaxChars, new MorningPromptRenderer());
+    }
+
+    PythonTravelerBridge(String url, int timeoutSeconds, int reasonMaxChars, MorningPromptRenderer renderer) {
         var parsed = URI.create(url);
         if (!Set.of("http", "https").contains(parsed.getScheme()) || parsed.getHost() == null || parsed.getUserInfo() != null || parsed.getQuery() != null || parsed.getFragment() != null)
             throw new IllegalArgumentException("Python service URL must be an HTTP(S) base URL without credentials, query, or fragment");
         root = URI.create(url.replaceAll("/+$", "") + "/");
         timeout = Duration.ofSeconds(timeoutSeconds);
         this.reasonMaxChars = reasonMaxChars;
+        this.renderer = renderer;
         http = HttpClient.newBuilder().connectTimeout(timeout).build();
     }
 
@@ -94,8 +100,7 @@ final class PythonTravelerBridge {
             // Personal summaries are supplied by the Python backend, never recovered from the research archive.
             visible.remove(List.of("memorySummary","memorySummaryDay"));
             req.put("observations",List.of(Map.of("observation_id","context:"+c.day()+":"+c.tripId(),"occurred_at","day-"+c.day(),"visible_at","day-"+c.day(),"source","matsim","content",visible)));
-            var renderer = new MorningPromptRenderer();
-            req.put("v9", Map.of("system", renderer.system(reasonMaxChars, !c.departureOptions().isEmpty()),
+            req.put("v9", Map.of("system", renderer.system(reasonMaxChars, c),
                     "prompt", renderer.render(c), "previous_memory", c.memorySummary(), "reason_max_chars", reasonMaxChars,
                     "joint", !c.departureOptions().isEmpty()));
             List<Map<String,Object>> actions=new ArrayList<>();
@@ -105,6 +110,11 @@ final class PythonTravelerBridge {
                 var action=new LinkedHashMap<String,Object>();
                 action.put("action_id","action-"+(++index)); action.put("route_id",route.routeId());
                 action.put("departure_seconds",d.departureSeconds()); action.put("expected_car_seconds",route.expectedCarSeconds());
+                if (route.navigationEta() != null) {
+                    action.put("expected_arrival_seconds",route.expectedArrivalSeconds());
+                    action.put("expected_door_seconds",route.navigationEta().doorSeconds());
+                    action.put("expected_entry_wait_seconds",route.navigationEta().entryWaitSeconds());
+                }
                 action.put("estimated_monetary_cost",route.estimatedMonetaryCost());
                 actions.add(action);
             }

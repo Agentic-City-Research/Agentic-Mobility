@@ -38,10 +38,12 @@ final class MorningManager {
             current and recently withdrawn charged roads/windows remain visible. Unlisted roads are not assumed uncongested.
             policyFeedback retains the last two executed policy-version effects and pools older, non-overlapping days once;
             a version change alone is not a price intervention. Free-period references overlap older summaries and must not be added.
-            Tracked phases report the same link/window before, during and after pricing, with counts divided by each phase's observedDays.
+            policyFeedback.trackedChargingWindows.windows rows follow windowColumns; each nested phases table follows phaseColumns.
+            policyFingerprintId is a zero-based index into that table's policyFingerprints. Tracked phases report the same
+            link/window before, during and after pricing, with counts divided by each phase's observedDays.
             executedOverlappingRules rows follow their declared columns; an overlap does not mean the entire tracked window was charged.
             Tracked windows can overlap each other; their observations must not be summed as independent network traffic.
-            Compare policyFeedback and trackedChargingWindows with your notes; period changes are descriptive, not matched causal effects.
+            Compare policyFeedback with your notes; period changes are descriptive, not matched causal effects.
             Travelers learn from their own executed outcomes. You cannot read individual travel information, payments, profiles or memory.
             Actions: return the complete policy for today, choosing hold, test, adjust or remove. At scheduled policy updates,
             choose whether to wait, which links to charge, their amounts, and whether to withdraw. All selected links are charged throughout the entire

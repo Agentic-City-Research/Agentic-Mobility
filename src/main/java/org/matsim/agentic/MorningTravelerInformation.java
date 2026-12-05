@@ -67,12 +67,16 @@ final class MorningTravelerInformation {
     }
 
     MorningRoutePolicy.Information visibleForLlm(String person, int day, MorningTollSystem tolls) {
+        return visibleForLlm(person, day, tolls, false);
+    }
+
+    MorningRoutePolicy.Information visibleForLlm(String person, int day, MorningTollSystem tolls, boolean navigationVisible) {
         var rules = tolls != null && informed(person) ? tolls.state().policy().rules().stream()
                 .map(r -> new MorningRoutePolicy.AnnouncedToll(r.linkId().toString(), r.startSec(), r.endSec(), r.amount())).toList()
                 : List.<MorningRoutePolicy.AnnouncedToll>of();
         var personal = informed(person) ? List.<MorningRoutePolicy.TollObservation>of()
                 : personalPayments(person).stream().filter(e -> e.day() < day).toList();
-        return new MorningRoutePolicy.Information(group(person), informed(person), false, binSeconds, personal, rules);
+        return new MorningRoutePolicy.Information(group(person), informed(person), navigationVisible, binSeconds, personal, rules);
     }
 
     MorningRoutePolicy.PricingKnowledge pricingForLlm(String person, List<String> links, List<Double> entries,

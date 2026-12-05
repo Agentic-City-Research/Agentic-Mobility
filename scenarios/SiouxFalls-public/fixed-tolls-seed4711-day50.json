@@ -1,0 +1,10 @@
+{
+  "rules": [
+    {"link_id":"67_1","start":0.0,"end":108000.0,"amount":1.5},
+    {"link_id":"43_4","start":0.0,"end":108000.0,"amount":1.5},
+    {"link_id":"43_1","start":0.0,"end":108000.0,"amount":1.0},
+    {"link_id":"43_3","start":0.0,"end":108000.0,"amount":1.0},
+    {"link_id":"67_2","start":0.0,"end":108000.0,"amount":1.0},
+    {"link_id":"29_1","start":0.0,"end":108000.0,"amount":0.5}
+  ]
+}

@@ -26,6 +26,7 @@ final class MorningObservations implements BasicEventHandler {
     private final Map<String, String> cars = new HashMap<>();
     private final Map<String, String> vehicleByPerson = new HashMap<>();
     final LinkTrafficMetrics links;
+    MorningNavigationEta navigation;
     final MorningCarTravelMetrics carTravel = new MorningCarTravelMetrics();
     private final double windowStart, windowEnd;
     private double lastTime, vehicleSeconds;
@@ -40,6 +41,7 @@ final class MorningObservations implements BasicEventHandler {
     }
 
     @Override public synchronized void reset(int iteration) {
+        if (navigation != null) navigation.reset(iteration);
         trips.clear(); cohort.members.keySet().forEach(k -> trips.put(k, new TripResult()));
         nextTrip.clear(); activeTrip.clear(); cars.clear(); vehicleByPerson.clear(); links.reset();
         carTravel.reset();
@@ -60,6 +62,7 @@ final class MorningObservations implements BasicEventHandler {
 
     @Override public synchronized void handleEvent(Event event) {
         links.handle(event);
+        if (navigation != null) navigation.handleEvent(event);
         integrate(event.getTime());
         carTravel.handle(event);
         boolean inWindow = event.getTime() >= windowStart && event.getTime() < windowEnd;

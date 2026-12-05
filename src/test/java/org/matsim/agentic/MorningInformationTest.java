@@ -155,11 +155,13 @@ class MorningInformationTest {
                 assertFalse(user.contains("Current announced rules"));
                 return response("{\"memory\":\"OWN_NOTES: only personal observations\"}");
             }
-            assertFalse(user.contains("Based on traffic observed")); prompts.add(user);
+            assertTrue(user.contains("Historical navigation estimates use completed days only"));
+            assertFalse(user.contains("freeFlowDrive_s")); prompts.add(user);
             return response(MorningJointTestSupport.withDeparture("{\"routeId\":\"c0\",\"reason\":\"My available route\"}", user));
         };
         assertEquals(0, new CommandLine(settings).execute("--config", config.toString(), "--output", out.toString(),
                 "--mode", "hybrid", "--policy", "llm", "--llm-agents", "all", "--manager", "--days", "52", "--seed", "4711", "--max-requests", "270",
+                "--eta-min-samples", "1",
                 "--manager-max-corridor-minutes", "1000", "--manager-max-step-minutes", "1000", "--manager-max-unavoidable-share", "1"));
         var assignments = rows(out.resolve("morning/information-groups.jsonl.gz"));
         assertEquals(2, assignments.size()); assertEquals(1, assignments.stream().filter(r -> r.get("informationGroup").asText().equals("informed")).count());
@@ -167,9 +169,16 @@ class MorningInformationTest {
         var contexts = rows(out.resolve("morning/decision-contexts.jsonl.gz")); assertEquals(104, contexts.size());
         for (var row : contexts) {
             int day = row.get("day").asInt(); boolean hidden = row.get("personId").asText().equals(uninformed);
-            var option = row.get("candidates").get(0); assertTrue(option.get("forecastObservedDay").isNull());
-            assertEquals("static_free_flow", option.get("estimateSource").asText());
-            assertEquals(20, option.get("expectedCarSeconds").asDouble(), 1e-9);
+            var option = row.get("candidates").get(0);
+            assertTrue(row.path("information").path("networkTrafficVisible").asBoolean());
+            if (day == 0) {
+                assertTrue(option.get("forecastObservedDay").isNull());
+                assertEquals(MorningNavigationEta.FALLBACK, option.get("estimateSource").asText());
+            } else if (!option.get("forecastObservedDay").isNull()) {
+                assertTrue(option.get("forecastObservedDay").asInt() < day);
+                assertEquals(MorningNavigationEta.HISTORICAL, option.get("estimateSource").asText());
+            }
+            assertEquals(20, option.path("navigationEta").path("freeFlowDriveSeconds").asDouble(), 1e-9);
             assertEquals(hidden ? "uninformed" : "informed", row.get("information").get("group").asText());
             var context = Json.MAPPER.treeToValue(row, MorningRoutePolicy.Context.class); String prompt = new MorningPromptRenderer().render(context);
             if (hidden) {
@@ -183,6 +192,11 @@ class MorningInformationTest {
             } else assertEquals(day < 20 ? 0 : day < 50 ? 2.125 : 98.876543, option.get("estimatedToll").asDouble(), 1e-9);
         }
         var experiences = rows(out.resolve("morning/experiences.jsonl.gz")); assertEquals(104, experiences.size());
+        var predictions = rows(out.resolve("morning/navigation-predictions.jsonl.gz"));
+        assertEquals(104, predictions.size());
+        assertTrue(predictions.stream().anyMatch(p -> !p.path("latestObservedDay").isNull() && p.path("day").asInt()==1));
+        assertTrue(predictions.stream().filter(p -> !p.path("latestObservedDay").isNull())
+                .allMatch(p -> p.path("latestObservedDay").asInt() < p.path("day").asInt()));
         for (var row : experiences) {
             int day = row.get("day").asInt(); assertEquals(day < 20 ? 0 : day < 50 ? 2.125 : 98.876543, row.get("experience").get("tollPaid").asDouble());
         }

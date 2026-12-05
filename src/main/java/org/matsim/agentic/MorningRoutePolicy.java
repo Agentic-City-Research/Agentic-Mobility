@@ -22,15 +22,27 @@ public interface MorningRoutePolicy {
             this(group, currentAnnouncementVisible, networkTrafficVisible, tollHistoryBinSeconds, personalPayments, null);
         }
     }
+    record NavigationEta(double entryWaitSeconds, double doorSeconds, double freeFlowDriveSeconds,
+                         String waitSource, int adjacentRoadSegments, int fallbackRoadSegments) {}
     record Option(String routeId, List<String> links, double expectedCarSeconds,
                   double expectedArrivalSeconds, double distanceMeters, Double estimatedMonetaryCost,
                   String estimateSource, int experiencedCount, int chosenCount,
                   Integer forecastObservedDay, Integer lastPersonalExperienceDay,
-                  Double estimatedToll, String tollPolicyId, int tollPolicyVersion, PricingKnowledge pricingKnowledge) {
+                  Double estimatedToll, String tollPolicyId, int tollPolicyVersion, PricingKnowledge pricingKnowledge,
+                  @com.fasterxml.jackson.annotation.JsonInclude(com.fasterxml.jackson.annotation.JsonInclude.Include.NON_NULL)
+                  NavigationEta navigationEta) {
         public Option {
             // Saved pre-pricing contexts had no toll field. New unknown costs
             // always carry explicit PricingKnowledge and must remain null.
             if (pricingKnowledge == null && estimatedToll == null) estimatedToll = 0.0;
+        }
+        public Option(String routeId, List<String> links, double expectedCarSeconds, double expectedArrivalSeconds,
+                      double distanceMeters, Double estimatedMonetaryCost, String estimateSource, int experiencedCount,
+                      int chosenCount, Integer forecastObservedDay, Integer lastPersonalExperienceDay,
+                      Double estimatedToll, String tollPolicyId, int tollPolicyVersion, PricingKnowledge pricingKnowledge) {
+            this(routeId, links, expectedCarSeconds, expectedArrivalSeconds, distanceMeters, estimatedMonetaryCost,
+                    estimateSource, experiencedCount, chosenCount, forecastObservedDay, lastPersonalExperienceDay,
+                    estimatedToll, tollPolicyId, tollPolicyVersion, pricingKnowledge, null);
         }
         public Option(String routeId, List<String> links, double expectedCarSeconds, double expectedArrivalSeconds,
                       double distanceMeters, double estimatedMonetaryCost, String estimateSource, int experiencedCount,

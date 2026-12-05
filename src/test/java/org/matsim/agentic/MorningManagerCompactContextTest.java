@@ -141,12 +141,27 @@ class MorningManagerCompactContextTest {
             assertTrue(actual.at("/roadSelection/recentWithdrawnLinks").toString().contains("a"));
             assertEquals("c", actual.at("/roadSelection/selectedLinksWithoutRecordedRows/0").asText());
             assertTrue(actual.get("linkTrafficTotals").toString().contains("b")); // Failures are independently retained.
-            assertEquals("a", feedback.at("/trackedChargingWindows/0/linkId").asText());
-            assertTrue(feedback.at("/trackedChargingWindows/0/phases").size() <= 3);
+            var tracked = feedback.path("trackedChargingWindows");
+            assertEquals("linkId", tracked.at("/windowColumns/0").asText());
+            assertEquals("phases", tracked.at("/windowColumns/5").asText());
+            assertEquals("policyFingerprintId", tracked.at("/phaseColumns/1").asText());
+            assertEquals("a", tracked.at("/windows/0/0").asText());
+            assertTrue(tracked.at("/windows/0/5").size() <= 3);
             output.flush();
             var archive = Json.readTree(JsonlTestSupport.readLines(out.resolve("manager-contexts-full.jsonl")).getFirst());
             assertEquals(5, archive.at("/policyFeedback/policyPeriods").size());
             assertEquals(2, archive.at("/policyFeedback/trackedChargingWindows").size());
+            var archivedPhases = archive.at("/policyFeedback/trackedChargingWindows/0/phases");
+            for (var phase : tracked.at("/windows/0/5")) {
+                var matching = java.util.stream.StreamSupport.stream(archivedPhases.spliterator(), false)
+                        .filter(p -> p.path("firstObservedDay").asInt() == phase.get(2).asInt()).findFirst().orElseThrow();
+                assertEquals(matching.path("stage").asText(), phase.get(0).asText());
+                assertEquals(matching.path("executedPolicyFingerprint").asText(),
+                        tracked.path("policyFingerprints").get(phase.get(1).asInt()).asText());
+                assertEquals(matching.path("lastObservedDay").asInt(), phase.get(3).asInt());
+                assertEquals(matching.path("observedDays").asInt(), phase.get(4).asInt());
+                assertEquals(matching.path("positivePricingOverlapsTrackedWindow").asBoolean(), phase.get(5).asBoolean());
+            }
         }
     }
 
