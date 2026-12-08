@@ -68,4 +68,20 @@ class OutputWriterGzipTest {
             assertTrue(ids.add(row.get("id").asText()));
         }
     }
+
+    @Test void appendRawJsonLineRejectsNewlinesAndMatchesSealAndVerify() throws Exception {
+        Path rawDir = directory.resolve("raw-jsonl");
+        String first = Json.write(Map.of("day", 0, "tripId", "p/0"));
+        String second = Json.write(Map.of("day", 1, "tripId", "p/1"));
+        try (var output = new OutputWriter(rawDir, true)) {
+            assertThrows(IllegalArgumentException.class, () -> output.appendRawJsonLine("contexts.jsonl", "{\"a\":1}\n{\"b\":2}"));
+            assertThrows(IllegalArgumentException.class, () -> output.appendRawJsonLine("contexts.jsonl", "{\"a\":1}\r"));
+            assertThrows(IllegalArgumentException.class, () -> output.appendRawJsonLine("contexts.jsonl", null));
+            output.appendRawJsonLine("contexts.jsonl", first);
+            output.appendRawJsonLine("contexts.jsonl", second);
+            output.sealAndVerify(Map.of("complete", true), Map.of("contexts.jsonl", 2L));
+        }
+        assertEquals(List.of(first, second), readLines(rawDir.resolve("contexts.jsonl.gz")));
+        assertTrue(Json.readTree(Files.readString(rawDir.resolve("status.json"))).get("integrityVerified").asBoolean());
+    }
 }

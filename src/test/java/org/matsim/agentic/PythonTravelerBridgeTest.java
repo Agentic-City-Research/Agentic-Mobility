@@ -9,15 +9,15 @@ import static org.junit.jupiter.api.Assertions.*;
 
 class PythonTravelerBridgeTest {
     @Test void pythonReflectionUsesOnlyTodayAndSingleDayInstructions() {
-        var today = new MorningMemory.Experience(4,"c0",100,25300.0,0.0);
-        var context = new MorningMemoryUpdater.Context(4,"p/0","p","work",32400d,Map.of(),null,
+        var today = new TravelerMemory.Experience(4,"c0",100,25300.0,0.0);
+        var context = new TravelerMemoryReflector.Context(4,"p/0","p","work",32400d,Map.of(),null,
                 "Prior memory",3,List.of(today),List.of("c0"));
         var input=PythonTravelerBridge.reflectionInput(context,500);
         assertTrue(input.get("system").toString().contains("last day"));
         assertTrue(input.get("system").toString().contains("1-day log"));
         assertTrue(input.get("prompt").toString().contains("simulation days 4 through 4"));
-        var bad = new MorningMemoryUpdater.Context(4,"p/0","p","work",32400d,Map.of(),null,
-                "Prior memory",3,List.of(new MorningMemory.Experience(3,"c0",100,25300.0,0.0),today),List.of("c0"));
+        var bad = new TravelerMemoryReflector.Context(4,"p/0","p","work",32400d,Map.of(),null,
+                "Prior memory",3,List.of(new TravelerMemory.Experience(3,"c0",100,25300.0,0.0),today),List.of("c0"));
         assertThrows(IllegalArgumentException.class,() -> PythonTravelerBridge.reflectionInput(bad,500));
     }
     @Test void rejectsStaleAndTamperedActionBeforeApplication() throws Exception {
@@ -47,8 +47,8 @@ class PythonTravelerBridgeTest {
         });
         server.start();
         try {
-            var option=new MorningRoutePolicy.Option("c0",List.of("road"),900,26100,1000,0,"static_free_flow",3,7);
-            var context=new MorningRoutePolicy.Context(0,"p/0","p","home","work",25200,32400d,Map.of("private_marker","not visible"),Map.of(),List.of(option),List.of());
+            var option=new TravelerDecisionPolicy.Option("c0",List.of("road"),900,26100,1000,0,"static_free_flow",3,7);
+            var context=new TravelerDecisionPolicy.Context(0,"p/0","p","home","work",25200,32400d,Map.of("private_marker","not visible"),Map.of(),List.of(option),List.of());
             var bridge=new PythonTravelerBridge("http://127.0.0.1:"+server.getAddress().getPort(),5,120);
             assertThrows(IllegalStateException.class,() -> bridge.decide(List.of(context)));
             mode.set("tampered");

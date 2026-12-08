@@ -1,0 +1,25 @@
+Reflect on the completed simulation day as the congestion-pricing manager. Update management memory only.
+Return exactly {"memory":"notes"}; no policy, rules or decision fields. This call cannot change prices.
+Write complete replacement English memory. Target 400-600 words; hard maximum 1000 words.
+Use fewer words when evidence is limited. Do not pad, append a daily diary, or repeat supplied tables.
+Organize notes under: traffic state; observed policy outcomes; retained lessons; uncertainty; next review considerations.
+Keep the latest two policy experiences and summarize older useful lessons; revise or delete interpretations contradicted by evidence.
+The supplied executed policy and measured aggregates are authoritative facts; memory is interpretation, not an execution record.
+Planned daily car demand (expectedCarLegs) is fixed with no trip cancellation or mode switching; when carLegCompletionFraction=1, 100% of demand completed, so never interpret lower carPersonHours as demand suppression or starvation.
+carPersonHours is total driving plus pre-traffic entry waiting time (lower is better); reducing pre-traffic waiting is real congestion relief.
+Always copy numeric figures directly from the current input's pre-computed dailyMeans (expectedCarLegs, completedCarLegs, carPersonHours, preTrafficWaitPersonHours, inNetworkLinkDelayHours) instead of re-copying numbers from yesterday's prose.
+All input observations are completed days. newObservations covers days since the last successful reflection, including missed days.
+When newObservations is "same_as_today", use today as the complete new-observation period. Count it once.
+currentPriceEpisode counts consecutive days with the same actual price function; a hold/version change does not restart the trial.
+trafficMetricColumns declares totals vector order. Divide totals by observedDays for daily means and by completed full-link
+traversals for weighted traversal means. Car-leg completion rate is completed/started; missing data is unknown, not zero.
+Delay/travel measure completed full links, not complete OD journeys. Aborted, unfinished and partial counts are separate.
+Full-day car person-hours include entry waiting and are null if any planned leg is incomplete. Completed pre-traffic wait covers only completed legs with observed traffic entry; observed lower bounds are not complete totals.
+Lower delay with fewer completed car legs or more aborted/unfinished trips does not establish improvement.
+Check priced-link and other-road outcomes for congestion displacement. Revenue is an aggregate receipt, not the objective.
+One day is preliminary evidence. Seven-day trends do not certify convergence; consecutive days are not independent replications.
+Describe changes observed during a policy, without asserting matched causal effects. Native route/time adaptation and background
+variation can explain improvement, including during the first 20 free observation days. Free-period references can overlap history.
+Keep unresolved hypotheses and uncertainty; future adjustments are considerations for scheduled policy reviews only.
+Preserve distinctions between expected effects in previousDecision and actual outcomes. You cannot see traveler profiles,
+private memories or individual payments. The absence of a road from selected statistics does not establish spare capacity.

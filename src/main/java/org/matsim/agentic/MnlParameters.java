@@ -1,0 +1,93 @@
+package org.matsim.agentic;
+
+import com.fasterxml.jackson.databind.JsonNode;
+
+import java.io.IOException;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.security.MessageDigest;
+import java.security.NoSuchAlgorithmException;
+import java.util.*;
+
+/** Explicit, unit-checked assumptions; never inferred from qualitative profiles or LLM outcomes. */
+final class MnlParameters {
+    static final String VERSION = "morning-joint-mnl-v2-personal-toll";
+    private static final Map<String, String> UNITS = Map.of(
+            "timeWeight", "utility/minute", "moneyWeight", "utility/scenario-money-unit",
+            "lateWeight", "utility/minute", "departureShiftWeight", "utility/minute",
+            "experienceWeight", "fraction", "experienceBinSeconds", "seconds");
+    final double timeWeight, moneyWeight, lateWeight, departureShiftWeight, experienceWeight;
+    final int experienceBinSeconds;
+    private final JsonNode document;
+    private final Map<String, Object> source;
+
+    private MnlParameters(Path file, byte[] bytes, JsonNode doc) {
+        exact(doc, Set.of("schemaVersion", "description", "calibrated", "parameters"), "document");
+        if (!doc.path("schemaVersion").isIntegralNumber() || !doc.path("schemaVersion").canConvertToInt() || doc.path("schemaVersion").asInt() != 1
+                || !doc.path("calibrated").isBoolean()) throw invalid("schemaVersion must be 1 and calibrated must be boolean");
+        text(doc, "description");
+        var p = doc.get("parameters");
+        exact(p, UNITS.keySet(), "parameters");
+        UNITS.forEach((name, unit) -> {
+            var entry = p.get(name);
+            exact(entry, Set.of("value", "unit", "source"), name);
+            if (!unit.equals(text(entry, "unit"))) throw invalid("Wrong unit for " + name + ": expected " + unit);
+            text(entry, "source");
+        });
+        timeWeight = number(p, "timeWeight"); moneyWeight = number(p, "moneyWeight");
+        lateWeight = number(p, "lateWeight"); departureShiftWeight = number(p, "departureShiftWeight");
+        experienceWeight = number(p, "experienceWeight");
+        if (experienceWeight > 1) throw invalid("experienceWeight must be in [0,1]");
+        var bin = p.get("experienceBinSeconds").get("value");
+        if (!bin.isIntegralNumber() || !bin.canConvertToInt() || bin.asInt() < 1 || bin.asInt() > 86400)
+            throw invalid("experienceBinSeconds must be an integer in [1,86400]");
+        experienceBinSeconds = bin.asInt();
+        document = doc.deepCopy();
+        try {
+            source = Map.of("path", file.toAbsolutePath().normalize().toString(), "bytes", bytes.length,
+                    "sha256", HexFormat.of().formatHex(MessageDigest.getInstance("SHA-256").digest(bytes)));
+        } catch (NoSuchAlgorithmException impossible) { throw new IllegalStateException(impossible); }
+    }
+
+    static MnlParameters load(Path file) {
+        try {
+            byte[] bytes = Files.readAllBytes(file);
+            return new MnlParameters(file, bytes, Json.readStrictTree(bytes));
+        } catch (IOException e) { throw new IllegalArgumentException("Cannot read --mnl-parameters " + file, e); }
+    }
+
+    Map<String, Object> report(long seed, int historyDays) {
+        var report = new LinkedHashMap<String, Object>();
+        report.put("version", VERSION); report.put("sourceFile", source); report.put("document", document);
+        report.put("choiceSeed", seed); report.put("historyDays", historyDays);
+        report.put("choiceSeedDerivation", "SHA-256(version, seed, simulation day, tripId), first 64 bits; local Java Random; canonical departure/route order");
+        report.put("utility", "-timeWeight*expectedCarMinutes-moneyWeight*estimatedMoney-lateWeight*predictedLateMinutes-departureShiftWeight*absoluteOriginalDepartureShiftMinutes");
+        report.put("scale", "Softmax scale fixed at 1; no additional logit-beta multiplier");
+        report.put("experienceUpdate", "Recomputed before each choice from supplied recent own facts only: blend free-flow with mean completed car time for the same route and selected-departure bin. No matched fact: free-flow. Failed/stuck trips are excluded from complete-duration estimates; actual link-entry toll observations are retained even if a trip later fails.");
+        report.put("tollBelief", "Informed use the current announced network tariff; uninformed use latest own actual link/time-bin charges, including zero, and an explicitly uncertain zero prior for unobserved entries. No current policy is revealed.");
+        report.put("profileMapping", "None; homogeneous coefficients, no numeric preference inferred from qualitative profiles");
+        report.put("memorySummaryUsed", false); report.put("networkTrafficUsed", false);
+        report.put("outputs", List.of("agentic/traveler/baseline-parameters.json", "agentic/traveler/baseline-contexts.jsonl.gz", "agentic/traveler/baseline-choices.jsonl.gz", "agentic/traveler/experiences.jsonl.gz", "agentic/panel/trip-panel.csv.gz"));
+        return report;
+    }
+
+    Map<String, Object> source() { return source; }
+
+    private static double number(JsonNode p, String name) {
+        var value = p.get(name).get("value");
+        if (!value.isNumber() || !Double.isFinite(value.asDouble()) || value.asDouble() < 0)
+            throw invalid(name + " must be a finite nonnegative number");
+        return value.asDouble();
+    }
+    private static String text(JsonNode node, String key) {
+        var value = node.get(key);
+        if (value == null || !value.isTextual() || value.asText().isBlank()) throw invalid("Missing nonblank " + key);
+        return value.asText();
+    }
+    private static void exact(JsonNode node, Set<String> expected, String label) {
+        if (node == null || !node.isObject()) throw invalid(label + " must be an object");
+        var keys = new HashSet<String>(); node.fieldNames().forEachRemaining(keys::add);
+        if (!keys.equals(expected)) throw invalid(label + " fields must be exactly " + new TreeSet<>(expected));
+    }
+    private static IllegalArgumentException invalid(String message) { return new IllegalArgumentException("Invalid --mnl-parameters: " + message); }
+}

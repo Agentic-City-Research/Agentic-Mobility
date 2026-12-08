@@ -23,8 +23,18 @@ import java.util.*;
 public final class MatsimOdCandidates {
     public static final int MAX_CANDIDATES = 4;
 
+    private record QualityLimits(double timeRatio, double distanceRatio, double overlap) {
+        Map<String, Object> report() {
+            Map<String, Object> row = new LinkedHashMap<>();
+            row.put("maxFreeFlowTimeRatio", Double.isInfinite(timeRatio) ? null : timeRatio);
+            row.put("maxDistanceRatio", Double.isInfinite(distanceRatio) ? null : distanceRatio);
+            row.put("maxPairwiseOverlap", overlap);
+            return row;
+        }
+    }
+
     public record Settings(int maxSearches, int initialPoolSize, double maxTimeRatio, double timeSlackSeconds,
-                           double maxDistanceRatio, double distanceSlackMeters, double maxOverlap) {
+                           double maxDistanceRatio, double distanceSlackMeters, double maxOverlap, boolean progressive) {
         public Settings {
             if (maxSearches < 1 || initialPoolSize < MAX_CANDIDATES
                     || !(maxTimeRatio >= 1) || !(maxDistanceRatio >= 1)
@@ -33,23 +43,40 @@ public final class MatsimOdCandidates {
                     || !Double.isFinite(maxOverlap) || maxOverlap < 0 || maxOverlap > 1)
                 throw new IllegalArgumentException("Invalid candidate limits (searches >= 1, initial pool >= 4, ratios >= 1, finite slacks >= 0, overlap in [0,1])");
         }
-        /** Explicit ratio limits retain their strict meaning for existing callers. */
+        public Settings(int maxSearches, int initialPoolSize, double maxTimeRatio, double timeSlackSeconds,
+                        double maxDistanceRatio, double distanceSlackMeters, double maxOverlap) {
+            this(maxSearches, initialPoolSize, maxTimeRatio, timeSlackSeconds, maxDistanceRatio, distanceSlackMeters, maxOverlap, false);
+        }
+
         public Settings(int maxSearches, double maxTimeRatio, double maxDistanceRatio, double maxOverlap) {
             this(maxSearches, 16, maxTimeRatio, 0, maxDistanceRatio, 0, maxOverlap);
         }
-        public static Settings defaults() { return new Settings(10000, 16, 2.5, 300, 2.5, 2000, .85); }
+
+        public static Settings defaults() { return new Settings(10000, 16, 2.5, 300, 2.5, 2000, .85, true); }
+
+        private List<QualityLimits> qualityStages() {
+            var initial = new QualityLimits(maxTimeRatio, maxDistanceRatio, maxOverlap);
+            if (!progressive) return List.of(initial);
+            return java.util.stream.Stream.of(initial, relaxedLimits(3, .90), relaxedLimits(4, .95))
+                    .distinct().toList();
+        }
+
+        private QualityLimits relaxedLimits(double ratio, double overlap) {
+            return new QualityLimits(Math.max(maxTimeRatio, ratio), Math.max(maxDistanceRatio, ratio), Math.max(maxOverlap, overlap));
+        }
+
         Map<String, Object> report() {
             // These defaults are configurable experimental starting points, not literature calibration.
             Map<String, Object> row = new LinkedHashMap<>();
             row.put("maxSearchesPerOd", maxSearches);
             row.put("initialPoolSize", initialPoolSize);
-            row.put("maxFreeFlowTimeRatio", Double.isInfinite(maxTimeRatio) ? null : maxTimeRatio);
+            var stages = qualityStages();
+            row.putAll(stages.getFirst().report());
             row.put("freeFlowTimeSlackSeconds", timeSlackSeconds);
-            row.put("maxDistanceRatio", Double.isInfinite(maxDistanceRatio) ? null : maxDistanceRatio);
             row.put("distanceSlackMeters", distanceSlackMeters);
-            row.put("maxPairwiseOverlap", maxOverlap);
+            row.put("qualityStages", stages.stream().map(QualityLimits::report).toList());
             row.put("detourRule", "Time and distance each must pass: ratio <= limit OR extra cost <= slack; Infinity disables that dimension");
-            row.put("selectionRule", "Keep shortest-time c0; greedy increasing free-flow time, then distance, then full link sequence; enforce pairwise overlap; retain 1..4 without padding");
+            row.put("selectionRule", "Keep shortest-time c0; scan by free-flow time, distance, then full link sequence in each quality stage; keep prior selections and enforce pairwise overlap before filling up to four distinct routes");
             return row;
         }
     }
@@ -57,7 +84,8 @@ public final class MatsimOdCandidates {
     private record Pool(List<RouteCandidate> routes, Map<String, Object> diagnostics) { }
     private record Search(int evaluated, int disconnected, int duplicates, boolean limited, boolean exhausted,
                           boolean targetReached) { }
-    private record Selection(List<RouteCandidate> routes, int costRejected, int overlapRejected, int omitted) { }
+    private record Selection(List<RouteCandidate> routes, List<Integer> qualityStages,
+                             int costRejected, int overlapRejected, int omitted) { }
     private final Network network;
     private final EliminationDijkstra router;
     private final Settings settings;
@@ -86,7 +114,7 @@ public final class MatsimOdCandidates {
     public Map<String, Object> settingsReport() {
         var report = settings.report();
         report.put("appliedMode", imported == null ? "generate-and-select" : "validate-frozen-file");
-        if (imported != null) report.put("selectionRule", "Validate costs and pairwise overlap; reuse exact file paths, route IDs and order without generation or reselection");
+        if (imported != null) report.put("selectionRule", "Validate costs and pairwise overlap against the configured quality stages; reuse exact file paths, route IDs and order");
         return report;
     }
     public boolean usesImportedPools() { return imported != null; }
@@ -111,7 +139,7 @@ public final class MatsimOdCandidates {
     private Pool generate(Id<Link> from, Id<Link> to, double departure, Person person) {
         Link origin = carLink(from), destination = carLink(to);
         if (from.equals(to)) return pool(from + ">" + to,
-                new Selection(List.of(new RouteCandidate("c0", List.of(from), 0)), 0, 0, 0),
+                new Selection(List.of(new RouteCandidate("c0", List.of(from), 0)), List.of(1), 0, 0, 0),
                 new Search(0, 0, 0, false, true, false), 1, "bfs-le");
         ArrayDeque<Set<Id<Link>>> queue = new ArrayDeque<>();
         Set<Set<Id<Link>>> seenStates = new HashSet<>();
@@ -169,9 +197,13 @@ public final class MatsimOdCandidates {
         return false;
     }
 
-    private boolean acceptableCost(RouteCandidate candidate, RouteCandidate shortest) {
-        return withinDetour(candidate.freeFlowTravelTime(), shortest.freeFlowTravelTime(), settings.maxTimeRatio(), settings.timeSlackSeconds())
-                && withinDetour(distance(candidate), distance(shortest), settings.maxDistanceRatio(), settings.distanceSlackMeters());
+    private boolean acceptableCost(RouteCandidate candidate, RouteCandidate shortest, QualityLimits limits) {
+        return withinDetour(candidate.freeFlowTravelTime(), shortest.freeFlowTravelTime(), limits.timeRatio(), settings.timeSlackSeconds())
+                && withinDetour(distance(candidate), distance(shortest), limits.distanceRatio(), settings.distanceSlackMeters());
+    }
+
+    private boolean exceedsOverlap(RouteCandidate candidate, List<RouteCandidate> accepted, QualityLimits limits) {
+        return accepted.stream().anyMatch(other -> overlap(candidate, other) > limits.overlap());
     }
 
     private static boolean withinDetour(double value, double base, double maxRatio, double slack) {
@@ -182,20 +214,33 @@ public final class MatsimOdCandidates {
         RouteCandidate shortest = generated.getFirst(); // Preserve the unrestricted Dijkstra root path as c0.
         Comparator<RouteCandidate> order = Comparator.comparingDouble(RouteCandidate::freeFlowTravelTime)
                 .thenComparingDouble(this::distance).thenComparing(c -> c.linkIds().toString());
-        List<RouteCandidate> accepted = new ArrayList<>(); accepted.add(shortest);
+        List<RouteCandidate> remaining = new ArrayList<>(generated.stream().skip(1).sorted(order).toList());
+        List<RouteCandidate> accepted = new ArrayList<>();
+        List<Integer> qualityStages = new ArrayList<>();
+        accepted.add(shortest);
+        qualityStages.add(1);
         int costRejected = 0, overlapRejected = 0, omitted = 0;
-        for (var candidate : generated.stream().skip(1).sorted(order).toList()) {
-            if (!acceptableCost(candidate, shortest)) { costRejected++; continue; }
-            if (accepted.size() == MAX_CANDIDATES) { omitted++; continue; }
-            if (accepted.stream().anyMatch(other -> overlap(candidate, other) > settings.maxOverlap())) { overlapRejected++; continue; }
-            accepted.add(candidate);
+        int stage = 0;
+        for (QualityLimits limits : settings.qualityStages()) {
+            stage++;
+            costRejected = overlapRejected = omitted = 0;
+            for (var iterator = remaining.iterator(); iterator.hasNext(); ) {
+                RouteCandidate candidate = iterator.next();
+                if (!acceptableCost(candidate, shortest, limits)) { costRejected++; continue; }
+                if (accepted.size() == MAX_CANDIDATES) { omitted++; continue; }
+                if (exceedsOverlap(candidate, accepted, limits)) { overlapRejected++; continue; }
+                accepted.add(candidate);
+                qualityStages.add(stage);
+                iterator.remove();
+            }
+            if (accepted.size() == MAX_CANDIDATES || remaining.isEmpty()) break;
         }
         List<RouteCandidate> named = new ArrayList<>();
         for (int i = 0; i < accepted.size(); i++) {
             var candidate = accepted.get(i);
             named.add(new RouteCandidate("c" + i, candidate.linkIds(), candidate.freeFlowTravelTime()));
         }
-        return new Selection(List.copyOf(named), costRejected, overlapRejected, omitted);
+        return new Selection(List.copyOf(named), List.copyOf(qualityStages), costRejected, overlapRejected, omitted);
     }
 
     private Pool pool(String od, Selection selection, Search search, Integer generatedCount, String source) {
@@ -213,9 +258,11 @@ public final class MatsimOdCandidates {
         row.put("searchLimitReached", search.limited()); row.put("searchSpaceExhausted", search.exhausted());
         row.put("searchStopReason", generatedCount == null ? "imported" : search.targetReached() ? "initial_pool_target"
                 : search.limited() ? "search_limit" : "search_space_exhausted");
-        row.put("routes", fixed.stream().map(c -> {
+        row.put("routes", java.util.stream.IntStream.range(0, fixed.size()).mapToObj(i -> {
+            RouteCandidate c = fixed.get(i);
             Map<String, Object> metrics = new LinkedHashMap<>();
             metrics.put("routeId", c.id()); metrics.put("links", c.linkIds().stream().map(Object::toString).toList());
+            metrics.put("qualityStage", selection.qualityStages().get(i));
             metrics.put("freeFlowSeconds", c.freeFlowTravelTime()); metrics.put("distanceMeters", distance(c));
             metrics.put("freeFlowTimeRatioToC0", finiteRatio(c.freeFlowTravelTime(), fixed.getFirst().freeFlowTravelTime()));
             metrics.put("distanceRatioToC0", finiteRatio(distance(c), distance(fixed.getFirst())));
@@ -308,13 +355,18 @@ public final class MatsimOdCandidates {
                 throw new IllegalArgumentException("Imported c0 is not a free-flow shortest route: " + od);
         }
         List<RouteCandidate> accepted = new ArrayList<>();
+        List<Integer> qualityStages = new ArrayList<>();
+        List<QualityLimits> limits = settings.qualityStages();
         for (var c : routes) {
-            if (!acceptableCost(c, routes.getFirst()) || accepted.stream().anyMatch(other -> overlap(c, other) > settings.maxOverlap()))
+            int stage = 0;
+            while (stage < limits.size() && (!acceptableCost(c, routes.getFirst(), limits.get(stage))
+                    || exceedsOverlap(c, accepted, limits.get(stage)))) stage++;
+            if (stage == limits.size())
                 throw new IllegalArgumentException("Imported pool violates requested quality limits: " + od);
             accepted.add(c);
+            qualityStages.add(stage + 1);
         }
-        // Validate and reuse identifiers/order exactly; importing must never silently reselect a frozen pool.
-        return pool(od, new Selection(routes, 0, 0, 0), new Search(searches, 0, 0, false, false, false), null, "candidate-file");
+        return pool(od, new Selection(routes, qualityStages, 0, 0, 0), new Search(searches, 0, 0, false, false, false), null, "candidate-file");
     }
 
     /** Use MATSim's protected traversal hook, not infinite costs (which can

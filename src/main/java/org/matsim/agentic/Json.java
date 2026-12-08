@@ -1,12 +1,20 @@
 package org.matsim.agentic;
 
+import com.fasterxml.jackson.core.JsonParser;
 import com.fasterxml.jackson.core.JsonProcessingException;
+import com.fasterxml.jackson.databind.DeserializationFeature;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
+import com.fasterxml.jackson.databind.ObjectReader;
+
+import java.io.IOException;
 
 public final class Json {
 
     public static final ObjectMapper MAPPER = new ObjectMapper();
+    private static final ObjectReader STRICT_READER = MAPPER.reader()
+            .with(DeserializationFeature.FAIL_ON_TRAILING_TOKENS)
+            .with(JsonParser.Feature.STRICT_DUPLICATE_DETECTION);
 
     private Json() {
     }
@@ -25,6 +33,16 @@ public final class Json {
         } catch (JsonProcessingException e) {
             throw new LlmException("unparseable JSON: " + truncate(s), e);
         }
+    }
+
+    /** Strictly parse exactly one JSON document, rejecting duplicate object keys and trailing tokens. */
+    public static JsonNode readStrictTree(String s) throws IOException {
+        return STRICT_READER.readTree(s);
+    }
+
+    /** Strictly parse exactly one JSON document from raw UTF-8 bytes. */
+    public static JsonNode readStrictTree(byte[] bytes) throws IOException {
+        return STRICT_READER.readTree(bytes);
     }
 
     /**

@@ -100,7 +100,8 @@ class BfsLeCandidatesTest {
         network.addNode(network.getFactory().createNode(Id.createNodeId(4), new Coord(4, 0)));
         link(network, "a0", 1, 4, 10, "car"); link(network, "a1", 1, 4, 100, "car");
         link(network, "b0", 4, 2, 10, "car"); link(network, "b1", 4, 2, 15, "car");
-        var generator = new MatsimOdCandidates(network, ConfigUtils.createConfig());
+        var generator = new MatsimOdCandidates(network, ConfigUtils.createConfig(),
+                new MatsimOdCandidates.Settings(100, 16, 2.5, 300, 2.5, 2000, .85), null);
         var selected = routes(generator);
         assertEquals(3, selected.size()); // The last combination overlaps its cheaper alternative by >85%.
         assertEquals(3, selected.getFirst().freeFlowTravelTime());
@@ -109,6 +110,37 @@ class BfsLeCandidatesTest {
         assertFalse(selected.get(1).linkIds().contains(Id.createLinkId("a1")));
         assertEquals(List.of("c0", "c1", "c2"), selected.stream().map(RouteCandidate::id).toList());
         assertEquals(1, generator.diagnostics("origin>end").get("overlapRejectedPaths"));
+        var progressive = new MatsimOdCandidates(network, ConfigUtils.createConfig());
+        var relaxed = routes(progressive);
+        assertEquals(4, relaxed.size());
+        assertEquals(selected, relaxed.subList(0, 3));
+        var diagnostics = Json.readTree(Json.write(progressive.diagnostics("origin>end")));
+        assertEquals(3, diagnostics.path("routes").get(3).path("qualityStage").asInt());
+    }
+
+    @Test void progressiveCostStagesKeepRouteIdsAndRoundTripFrozenPools() throws Exception {
+        var network = parallel(5);
+        network.getLinks().get(Id.createLinkId("a2")).setLength(46);
+        network.getLinks().get(Id.createLinkId("a3")).setLength(68);
+        network.getLinks().get(Id.createLinkId("a4")).setLength(72);
+        var config = ConfigUtils.createConfig();
+        var progressive = new MatsimOdCandidates.Settings(100, 16, 2.5, 0, 2.5, 0, .85, true);
+        var generator = new MatsimOdCandidates(network, config, progressive, null);
+        var expected = routes(generator);
+        assertEquals(4, expected.size());
+        var row = Json.readTree(Json.write(generator.diagnostics("origin>end")));
+        assertEquals(1, row.path("costRejectedPaths").asInt());
+        for (int i = 0; i < 4; i++) {
+            assertEquals(List.of(1, 1, 2, 3).get(i), row.path("routes").get(i).path("qualityStage").asInt());
+            assertEquals(Id.createLinkId("a" + i), expected.get(i).linkIds().get(1));
+        }
+        Path file = directory.resolve("progressive.jsonl");
+        Files.writeString(file, Json.write(Map.of("od", "origin>end", "routes", row.get("routes"))) + "\n");
+        var imported = new MatsimOdCandidates(network, config, progressive, file);
+        assertEquals(expected, routes(imported));
+        assertEquals(row.get("routes"), Json.readTree(Json.write(imported.diagnostics("origin>end"))).get("routes"));
+        var strict = new MatsimOdCandidates.Settings(100, 16, 2.5, 0, 2.5, 0, .85);
+        assertThrows(IllegalArgumentException.class, () -> routes(new MatsimOdCandidates(network, config, strict, file)));
     }
 
     @Test void timeAndDistanceSlacksProtectShortTripsButEachDimensionMustPass() {
@@ -232,5 +264,13 @@ class BfsLeCandidatesTest {
         assertTrue(routes(reused).get(1).linkIds().contains(Id.createLinkId("a3")));
         var strict = new MatsimOdCandidates(network, ConfigUtils.createConfig(), new MatsimOdCandidates.Settings(100, 1.6, 1.6, 1), file);
         assertThrows(IllegalArgumentException.class, () -> routes(strict));
+    }
+
+    @Test void progressiveQualityStagesDeduplicateIdenticalLooseLimits() {
+        var defaultStages = (List<?>) MatsimOdCandidates.Settings.defaults().report().get("qualityStages");
+        assertEquals(3, defaultStages.size());
+        var loose = new MatsimOdCandidates.Settings(100, 16, 4.0, 0, 4.0, 0, 0.95, true);
+        var looseStages = (List<?>) loose.report().get("qualityStages");
+        assertEquals(1, looseStages.size());
     }
 }

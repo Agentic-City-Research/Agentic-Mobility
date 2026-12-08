@@ -20,19 +20,21 @@ jobs:
           distribution: temurin
           java-version: "25"
           cache: maven
-      - uses: actions/setup-python@v5
-        with:
-          python-version: "3.12"
-      - name: Check documentation links and analysis scripts
-        shell: bash
-        run: |
-          python scripts/ci/check_local_links.py
-          python -m unittest discover -s tests
       - name: Test and package
         shell: bash
         run: bash ./mvnw --batch-mode clean package
       - name: Test experiment runner
         if: runner.os == 'Windows'
         shell: pwsh
-        run: ./tests/test_run_public_experiment.ps1
+        run: ./scripts/test_run_public_experiment.ps1
+      - name: Test Slurm launcher lifecycle
+        if: runner.os == 'Linux'
+        shell: bash
+        run: bash ./scripts/test_single_job_llm_matsim.sh
+      - name: Check Python script syntax
+        if: runner.os == 'Linux'
+        shell: bash
+        run: |
+          python3 -m py_compile scripts/verify_run_integrity.py scripts/analyze_choices.py scripts/summarize_run.py
+          python3 -m unittest discover -s tests
       # Synthetic QSim tests require no redistributed Sioux Falls input or API key.

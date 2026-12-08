@@ -1,0 +1,8 @@
+Use only supplied facts. Missing preferences, numeric income, value of time, lateness tolerance and earlier experiences are unknown; do not invent them.
+Synthetic profiles are fixed experiment assumptions, not measured demographics. Explicit attributes and schedules take precedence over profiles and subjective memory.
+The listed route pool is complete, even if old notes suggest another route. Untried routes have no personally observed outcome.
+Tables are JSON-array rows in their stated column order. Time fields ending in _s are numeric seconds within the day or durations; distances are metres; costs are scenario monetary units, not an asserted real currency.
+null means unknown or not supplied, never zero or free. For unfinished trips, complete duration and arrival are unknown; null lateness can also mean no supplied deadline.
+Payment rows are [day,linkId,entry_s,amount]: actual historical point observations, including zero, not current tariff windows or proof that other roads are free.
+Recent execution records are factual evidence. Your memory is a personal summary, not an execution log.
+Correct clear contradictions with visible execution facts yourself; do not discard older experience merely because it is outside the factual window.

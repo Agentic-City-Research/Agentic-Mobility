@@ -41,4 +41,19 @@ class OutputIntegrityTest {
         assertFalse(status.get("complete").asBoolean());
         assertFalse(status.get("integrityVerified").asBoolean());
     }
+
+    @Test void writeDocUsesAtomicReplacementWithoutLeavingTempFiles() throws Exception {
+        try (var writer = new OutputWriter(directory, true)) {
+            for (int i = 0; i < 20; i++) {
+                writer.progress(Map.of("step", i, "phase", "llm_decisions"));
+                writer.manifest(Map.of("apiCalls", i));
+            }
+        }
+        assertEquals(19, Json.readTree(Files.readString(directory.resolve("progress.json"))).get("step").asInt());
+        assertEquals(19, Json.readTree(Files.readString(directory.resolve("manifest.json"))).get("apiCalls").asInt());
+        try (var entries = Files.list(directory)) {
+            assertTrue(entries.noneMatch(p -> p.getFileName().toString().endsWith(".tmp")),
+                    "Atomic document writes must not leave temporary files behind");
+        }
+    }
 }

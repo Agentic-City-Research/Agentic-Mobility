@@ -5,13 +5,13 @@
         <version>2026.0</version>
     </parent>
     <modelVersion>4.0.0</modelVersion>
-    <artifactId>matsim-example-project</artifactId>
-    <version>0.0.1-SNAPSHOT</version>
+    <artifactId>agentic-mobility</artifactId>
+    <version>0.3.0-SNAPSHOT</version>
     <name>AgenticMobility</name>
     <description>LLM travelers and congestion-pricing managers in a shared MATSim environment.</description>
     <properties>
-        <matsim.version>${parent.version}</matsim.version>
-        <main.class>org.matsim.agentic.MorningExperiment</main.class>
+        <matsim.version>${project.parent.version}</matsim.version>
+        <main.class>org.matsim.agentic.AgenticMobilityRunner</main.class>
         <project.build.sourceEncoding>UTF-8</project.build.sourceEncoding>
         <project.reporting.outputEncoding>UTF-8</project.reporting.outputEncoding>
         <maven.compiler.release>25</maven.compiler.release>

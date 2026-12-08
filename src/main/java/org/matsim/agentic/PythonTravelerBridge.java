@@ -14,7 +14,7 @@ final class PythonTravelerBridge {
     private final String runId = UUID.randomUUID().toString();
     private final Duration timeout;
     private final int reasonMaxChars;
-    private final MorningPromptRenderer renderer;
+    private final TravelerPromptRenderer renderer;
     private final Map<String,String> proposals = new HashMap<>();
     private static final Set<String> VISIBLE_ATTRIBUTES = Set.of("age", "sex", "employment", "employed", "carAvail", "income", "incomeUnits", "lateToleranceMinutes", "valueOfTime", "preferences", "scheduleRequirements");
 
@@ -26,10 +26,10 @@ final class PythonTravelerBridge {
     }
 
     PythonTravelerBridge(String url, int timeoutSeconds, int reasonMaxChars) {
-        this(url, timeoutSeconds, reasonMaxChars, new MorningPromptRenderer());
+        this(url, timeoutSeconds, reasonMaxChars, new TravelerPromptRenderer());
     }
 
-    PythonTravelerBridge(String url, int timeoutSeconds, int reasonMaxChars, MorningPromptRenderer renderer) {
+    PythonTravelerBridge(String url, int timeoutSeconds, int reasonMaxChars, TravelerPromptRenderer renderer) {
         var parsed = URI.create(url);
         if (!Set.of("http", "https").contains(parsed.getScheme()) || parsed.getHost() == null || parsed.getUserInfo() != null || parsed.getQuery() != null || parsed.getFragment() != null)
             throw new IllegalArgumentException("Python service URL must be an HTTP(S) base URL without credentials, query, or fragment");
@@ -84,7 +84,7 @@ final class PythonTravelerBridge {
         throw new IllegalStateException("Unreachable Python agent retry state");
     }
 
-    List<MorningRoutePolicy.Decision> decide(List<MorningRoutePolicy.Context> contexts) {
+    List<TravelerDecisionPolicy.Decision> decide(List<TravelerDecisionPolicy.Context> contexts) {
         if (contexts.isEmpty()) return List.of();
         List<Map<String,Object>> requests=new ArrayList<>();
         List<List<Map<String,Object>>> spaces=new ArrayList<>();
@@ -104,7 +104,7 @@ final class PythonTravelerBridge {
                     "prompt", renderer.render(c), "previous_memory", c.memorySummary(), "reason_max_chars", reasonMaxChars,
                     "joint", !c.departureOptions().isEmpty()));
             List<Map<String,Object>> actions=new ArrayList<>();
-            var departures=c.departureOptions().isEmpty()?List.of(new MorningRoutePolicy.DepartureOption(c.plannedDepartureSeconds(),c.candidates())):c.departureOptions();
+            var departures=c.departureOptions().isEmpty()?List.of(new TravelerDecisionPolicy.DepartureOption(c.plannedDepartureSeconds(),c.candidates())):c.departureOptions();
             int index=0;
             for(var d:departures) for(var route:d.routes()) {
                 var action=new LinkedHashMap<String,Object>();
@@ -128,7 +128,7 @@ final class PythonTravelerBridge {
             if(!part.isArray() || part.size()!=1) throw new IllegalStateException("Python decision response count mismatch");
             rows.add(part.get(0));
         }
-        List<MorningRoutePolicy.Decision> result=new ArrayList<>();
+        List<TravelerDecisionPolicy.Decision> result=new ArrayList<>();
         for(int i=0;i<contexts.size();i++) {
             var c=contexts.get(i); var row=rows.get(i); var req=requests.get(i);
             for(String k:List.of("run_id","agent_id","trip_id","phase","request_id","observation_version","action_space_version"))
@@ -139,24 +139,24 @@ final class PythonTravelerBridge {
             if(!Objects.equals(offered.get("route_id"),a.path("route_id").asText()) || !a.path("departure_seconds").isNumber() || ((Number)offered.get("departure_seconds")).doubleValue()!=a.path("departure_seconds").asDouble())
                 throw new IllegalStateException("Python action differs from offered route/time");
             String reason=row.path("reason").asText("Python traveler action");
-            var decision=new MorningRoutePolicy.Decision(a.path("route_id").asText(),reason,c.departureOptions().isEmpty()?null:a.path("departure_seconds").asDouble());
-            result.add(MorningRoutePolicy.validate(c,decision));
+            var decision=new TravelerDecisionPolicy.Decision(a.path("route_id").asText(),reason,c.departureOptions().isEmpty()?null:a.path("departure_seconds").asDouble());
+            result.add(TravelerDecisionPolicy.validate(c,decision));
         }
         // Register proposals only after the entire response has been validated.
         for(var c:contexts) proposals.put(c.day()+":"+c.tripId(),requestId(c.day(),c.tripId()));
         return result;
     }
 
-    String feedback(int day, MorningCohort.Member member, MorningMemory.Experience experience, int maxChars) {
+    String feedback(int day, TravelerCohort.Member member, TravelerMemory.Experience experience, int maxChars) {
         String proposal=proposals.get(day+":"+member.key);
         if(proposal==null) throw new IllegalStateException("Missing Python proposal for "+member.key);
         String person=member.person.getId().toString();
         var req=common(day,person,member.key,"feedback","feedback:"+day+":"+member.key);
         req.put("receipt",Map.of("proposal_request_id",proposal,"accepted",true,"route_id",member.routeId,"departure_seconds",member.selectedDeparture));
         req.put("observations",List.of(Map.of("observation_id","outcome:"+day+":"+member.key,"occurred_at","day-"+day,"visible_at","day-"+(day+1),"source","matsim","content",experience)));
-        var context = new MorningMemoryUpdater.Context(day, member.key, person, member.destinationPurpose,
+        var context = new TravelerMemoryReflector.Context(day, member.key, person, member.destinationPurpose,
                 member.deadline, member.originalAttributes, member.profile, member.memory.summary(), member.memory.summaryDay(),
-                MorningPromptRenderer.recentFacts(member.memory.recent(1),day,true,1),
+                TravelerPromptRenderer.recentFacts(member.memory.recent(1),day,true,1),
                 member.candidates.stream().map(RouteCandidate::id).toList(), member.informationGroup, List.of());
         req.put("v9", reflectionInput(context, maxChars));
         JsonNode response=post("v1/feedback",req);
@@ -169,8 +169,8 @@ final class PythonTravelerBridge {
         }
         return null;
     }
-    static Map<String,Object> reflectionInput(MorningMemoryUpdater.Context context, int maxChars) {
-        return Map.of("system", MorningMemoryUpdater.systemForInterval(1,maxChars),
-                "prompt", MorningMemoryUpdater.render(context,1), "previous_memory", context.previousMemory(), "max_chars", maxChars);
+    static Map<String,Object> reflectionInput(TravelerMemoryReflector.Context context, int maxChars) {
+        return Map.of("system", TravelerMemoryReflector.systemForInterval(1,maxChars),
+                "prompt", TravelerMemoryReflector.render(context,1), "previous_memory", context.previousMemory(), "max_chars", maxChars);
     }
 }

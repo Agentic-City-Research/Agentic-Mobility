@@ -27,7 +27,7 @@
     <param name="inputFacilitiesFile" value="../Sioux Falls 2014/Siouxfalls_facilities.xml.gz" />
   </module>
   <module name="plans">
-    <param name="inputPlansFile" value="../Sioux Falls 2014/Siouxfalls_population_100pct.xml.gz" />
+    <param name="inputPlansFile" value="../Sioux Falls 2014/Siouxfalls_population_200pct.xml.gz" />
     <param name="activityDurationInterpretation" value="tryEndTimeThenDuration" />
   </module>
   <module name="routing">

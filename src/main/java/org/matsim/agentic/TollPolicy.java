@@ -56,7 +56,7 @@ public record TollPolicy(List<TollRule> rules, int day) {
             }
             merged.add(new TollRule(rule.linkId(), rule.startSec() == 0 ? 0.0 : rule.startSec(), rule.endSec(), rule.amount()));
         }
-        return MorningPromptRenderer.hash(Json.write(new TollPolicy(merged, 0).toJson().get("rules")));
+        return TravelerPromptRenderer.hash(Json.write(new TollPolicy(merged, 0).toJson().get("rules")));
     }
 
     /** @return a list of violation messages; empty means the policy is executable. */

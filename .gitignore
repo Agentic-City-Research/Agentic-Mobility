@@ -31,7 +31,7 @@ hs_err_pid*
 *.log
 
 # IntelliJ
-/.idea/
+.idea/
 *.iml
 
 # Local complete code snapshots (include runnable JAR/input copies)
