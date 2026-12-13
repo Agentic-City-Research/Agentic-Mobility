@@ -29,11 +29,20 @@ class ManagerDailyMemoryTest {
                     assertEquals("same_as_today", context.at("/feedback/newObservations").asText());
                     assertEquals(day, context.at("/feedback/today/firstObservedDay").asInt());
                     assertEquals(1, context.at("/feedback/today/observedDays").asInt());
+                    assertEquals(day + 2, context.at("/entryQueueTraffic/rows/0/3/0").asInt());
+                    assertEquals(day == 0 ? 0 : 1, context.at("/entryQueueTraffic/previousPeriod/observedDays").asInt());
+                    assertFalse(user.contains("p95EntryWaitSeconds")); assertFalse(user.contains("matchedWaitSamples"));
                     return response(Map.of("memory","Observed completed day "+day));
                 }
                 policyCalls.incrementAndGet(); assertEquals(19,context.get("observationsThroughDay").asInt());
                 assertEquals("Observed completed day 19",context.get("managerMemory").asText());
                 assertEquals(19,context.at("/managerMemoryMetadata/writtenAtDay").asInt());
+                assertEquals(13, context.at("/entryQueueTraffic/recentPeriod/firstObservedDay").asInt());
+                assertEquals(6, context.at("/entryQueueTraffic/previousPeriod/firstObservedDay").asInt());
+                assertEquals(126, context.at("/entryQueueTraffic/rows/0/3/0").asInt());
+                assertEquals(119, context.at("/entryQueueTraffic/rows/0/3/1").asInt());
+                assertEquals(16 + 4.0 / 17, context.at("/entryQueueTraffic/rows/0/3/2").asDouble(), 1e-9);
+                assertFalse(user.contains("p95EntryWaitSeconds")); assertFalse(user.contains("matchedWaitSamples"));
                 return response(Map.of("rules",List.of(),"decision",ManagerTestResponses.decision("hold")));
             },25,2);
             for(int day=0;day<20;day++) {
@@ -177,7 +186,9 @@ class ManagerDailyMemoryTest {
         var row=new LinkedHashMap<String,Object>(Map.of("link_id","road","start",0,"end",3600,"entered",1,"completed",1,
                 "aborted",0,"unfinished",0,"partial",0,"total_travel_time",delay+10,"total_delay",delay));
         row.put("personId","PRIVATE_MARKER"); row.put("memory","PRIVATE_MARKER");
-        manager.observe(day,List.of(row),state,Map.of("carTripsStarted",1,"carTripsCompleted",1,"carTripsAborted",0,"carTripsUnfinished",0),state.policy().amountAt(Id.createLinkId("road"),1));
+        manager.observe(day,List.of(row),state,Map.of("carTripsStarted",1,"carTripsCompleted",1,"carTripsAborted",0,"carTripsUnfinished",0),
+                state.policy().amountAt(Id.createLinkId("road"),1), null, Map.of(
+                        new EntryQueueMetrics.Bin("road", 0), new EntryQueueMetrics.Counts(day + 2, day + 1, day + 1, day * (day + 1.0))));
     }
     private void reflect(PricingManager manager,int day,int first,TollSystem.State state) {
         var context=manager.memoryContext(day,first,state); manager.commitMemory(day,manager.reflect(context));

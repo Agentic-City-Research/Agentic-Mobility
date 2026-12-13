@@ -36,4 +36,11 @@ final class TravelerModelOptions {
         if (generationParams != null) c.generationParams = generationParams;
         c.generationSettings();
     }
+
+    static void applySamplingDefaults(LlmClientConfig c) {
+        var extras = Json.readTree(c.generationParams);
+        if (c.temperature == null && !extras.has("temperature")) c.temperature = 0.2;
+        if (c.topP == null && !extras.has("top_p")) c.topP = 1.0;
+        c.generationSettings();
+    }
 }

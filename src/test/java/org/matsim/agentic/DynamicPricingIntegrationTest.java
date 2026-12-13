@@ -164,8 +164,10 @@ class DynamicPricingIntegrationTest {
             if(role.equals("manager-memory")) return response("{\"memory\":\"Observe public traffic and retain uncertainty.\"}");
             if (role.equals("traveler_memory")) {
                 memoryCalls.incrementAndGet();
-                if (user.contains("SIMULATION DAY 20")) assertEquals(2.125,
-                        JointChoiceTestSupport.tableRows(user,"RECENT ACTUAL EXPERIENCES").getLast().get(10).asDouble());
+                if (user.contains("SIMULATION DAY 20")) {
+                    int tollCol = JointChoiceTestSupport.tableColumnIndex(user, "RECENT ACTUAL EXPERIENCES", "tollPaid");
+                    assertEquals(2.125, JointChoiceTestSupport.tableRows(user, "RECENT ACTUAL EXPERIENCES").getLast().get(tollCol).asDouble());
+                }
                 return response("{\"memory\":\"private-memory-marker\"}");
             }
             travelerCalls.incrementAndGet();
@@ -176,7 +178,7 @@ class DynamicPricingIntegrationTest {
             }
             return response(JointChoiceTestSupport.withDeparture("{\"routeId\":\"c0\",\"reason\":\"Choose my available route\"}", user));
         };
-        assertEquals(0, new CommandLine(settings).execute("--config", config.toString(), "--output", out.toString(),
+        assertEquals(0, new CommandLine(settings).execute("--config", config.toString(), "--output", out.toString(), 
                 "--policy", "llm", "--llm-agents", "all", "--manager", "--days", "52", "--traveler-reflection-interval", "1", "--seed", "4711", "--max-requests", "160"));
         assertEquals(2, managerCalls.get()); assertEquals(52, travelerCalls.get()); assertEquals(52, memoryCalls.get());
         var applications = readLines(out.resolve("agentic/manager/policy-applications.jsonl.gz")).stream().map(Json::readTree).toList();

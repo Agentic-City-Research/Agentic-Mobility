@@ -8,7 +8,7 @@ import java.util.concurrent.atomic.AtomicLong;
 
 /** The manager sees an explicit public-traffic projection, never the cohort, profiles or traveler memory. */
 final class PricingManager {
-    static final String VERSION = "morning-pricing-v12-grounded-metrics";
+    static final String VERSION = "morning-pricing-v13-entry-queues";
     static final String FEEDBACK_MODE = "combined";
     static final int FREE_DAYS = 20, UPDATE_INTERVAL = 30;
     static final int MEMORY_MAX_WORDS = 1000;
@@ -24,6 +24,7 @@ final class PricingManager {
     private final Map<String, Object> modelSettings;
     private final ManagerEnvironment environment;
     private final ManagerFeedback feedback;
+    private final ManagerEntryQueues entryQueues = new ManagerEntryQueues();
     private final int updateInterval, lastIteration;
     private final List<Map<String, Object>> window = new ArrayList<>();
     private String memory = "";
@@ -88,6 +89,12 @@ final class PricingManager {
         observe(day, linkHours, state, publicCarTrips, revenue, null);
     }
     void observe(int day,List<Map<String,Object>> linkHours,TollSystem.State state,Map<String,Object> publicCarTrips,Double revenue,Map<String,Object> fullDayCarTravel) {
+        observe(day, linkHours, state, publicCarTrips, revenue, fullDayCarTravel, null);
+    }
+
+    void observe(int day, List<Map<String, Object>> linkHours, TollSystem.State state, Map<String, Object> publicCarTrips,
+                 Double revenue, Map<String, Object> fullDayCarTravel,
+                 Map<EntryQueueMetrics.Bin, EntryQueueMetrics.Counts> entryBins) {
         if (day < 0 || day <= feedback.observationsThroughDay())
             throw new IllegalArgumentException("Manager observations must be chronological completed days");
         var publicRows = new ArrayList<Map<String, Object>>();
@@ -121,6 +128,7 @@ final class PricingManager {
         if (fullDayCarTravel != null) daily.put("fullDayCarTravel", ManagerFeedback.sanitizeCarTravel(fullDayCarTravel));
         if(revenue!=null) daily.put("tollRevenue",revenue);
         feedback.observe(day,state,daily,publicRows);
+        if (entryBins != null) entryQueues.observe(day, entryBins);
         window.add(Map.of("day",day,"link_metrics_version",3,"link_hourly",List.copyOf(publicRows),"publicTraffic",daily));
     }
 
@@ -193,6 +201,7 @@ final class PricingManager {
         context.put("policyFeedback", history);
         context.put("pricingControls",ManagerPolicyRules.context(horizon));
         context.put("managerProfile", ManagerPolicyRules.PROFILE);
+        entryQueues.addPolicyContext(context, day);
         return context;
     }
 
@@ -324,6 +333,7 @@ final class PricingManager {
         result.put("trafficMetricColumns",ManagerMeasurements.FIELDS);
         result.put("feedback",feedback.reflectionContext(day,firstIteration,memoryWrittenAtDay));
         result.put("roadStatistics",reflectionRoads(feedback.rowsSince(memoryWrittenAtDay),state.policy()));
+        entryQueues.addReflectionContext(result, day);
         result.put("memoryChangesPolicy",false);
         memoryAttemptedAtDay=day;
         return Collections.unmodifiableMap(result);

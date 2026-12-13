@@ -72,3 +72,4 @@ class TollObservationAuditTest {
         l.setCapacity(1000);l.setNumberOfLanes(1);n.addLink(l);return n;
     }
 }
+

@@ -57,7 +57,8 @@ final class DailySimulationLoop implements StartupListener, IterationStartsListe
         this.observations = observations;
         this.manifest = new LinkedHashMap<>(manifest);
         if (settings.historicalEta()) observations.navigation = new HistoricalNavigationEta(scenario.getNetwork(),
-                scenario.getConfig().qsim().getEndTime().seconds(), settings.etaWindowDays, settings.etaBinSeconds, settings.etaMinSamples);
+                scenario.getConfig().qsim().getEndTime().seconds(), settings.etaWindowDays, settings.etaBinSeconds, settings.etaMinSamples,
+                settings.etaDecay, settings.etaWeighting.equals("equal-day"));
         usage = new LlmUsageTracker(settings.maxRequests);
         budget = new LlmRequestBudget(settings.maxRequests);
     }
@@ -130,7 +131,7 @@ final class DailySimulationLoop implements StartupListener, IterationStartsListe
                     settings.repairAttempts, settings.llmConfig.reasonMaxChars, settings.llmConfig.publicModelSettings(), budget,
                     new TravelerPromptRenderer(settings.departureOrder, settings.departureOrderSeed));
             if (policy instanceof LlmTravelerPolicy llm) llm.setDeduplicatePromptMetadata(true);
-            var memoryConfig = settings.llmConfig.withOutputLimit(settings.memoryMaxOutputTokens);
+            var memoryConfig = settings.memoryModelConfig();
             memoryUpdater = new TravelerMemoryReflector(createClient(memoryConfig), output,
                     settings.repairAttempts, settings.memoryMaxChars, memoryConfig.publicModelSettings(), budget);
             memoryUpdater.setMemoryVariant(settings.travelerMemoryVariant);
@@ -376,11 +377,26 @@ final class DailySimulationLoop implements StartupListener, IterationStartsListe
         var departures = settings.jointTravelerContext() ? member.departureOptions.stream()
                 .map(t -> new TravelerDecisionPolicy.DepartureOption(t, optionsForDeparture(day, member, t))).toList()
                 : List.<TravelerDecisionPolicy.DepartureOption>of();
+        if (observations.navigation != null && settings.etaFifoClamp && !departures.isEmpty()) {
+            departures = clampDepartureOptionsFifo(departures);
+            options = departures.stream().filter(d -> d.departureSeconds() == member.plannedDeparture)
+                    .findFirst().orElseThrow().routes();
+            for (var departure : departures) for (var option : departure.routes()) {
+                var eta = option.navigationEta();
+                if (eta.fifoAdjustmentSeconds() > 0) output.appendLine("navigation-fifo-adjustments.jsonl", Map.of(
+                        "day", day, "tripId", member.key, "routeId", option.routeId(),
+                        "departureSeconds", departure.departureSeconds(), "rawDoorSeconds", eta.rawDoorSeconds(),
+                        "rawArrivalSeconds", departure.departureSeconds() + eta.rawDoorSeconds(),
+                        "adjustedArrivalSeconds", option.expectedArrivalSeconds(), "adjustmentSeconds", eta.fifoAdjustmentSeconds()));
+            }
+        }
         Map<String, Object> schedule = new LinkedHashMap<>(Map.of("activities", member.originalSchedule,
                 "deadlineIsHardConstraint", false,
                 "personalPreferencesSource", member.profile == null ? "input attributes only" : "input attributes plus fixed synthetic legacy profile; no numeric tolerance/value-of-time inferred",
                 "costUnits", "scenario monetary units, not an asserted real-world currency"));
         if (settings.historicalEta()) {
+            if (settings.travelerScheduleGuidance.equals("friction"))
+                schedule.put(TravelerPromptRenderer.SCHEDULE_GUIDANCE, settings.travelerScheduleGuidance);
             var activity = scenario.getConfig().scoring().getActivityParams(member.destinationPurpose);
             var opening = activity == null ? null : activity.getOpeningTime();
             schedule.put(TravelerPromptRenderer.DESTINATION_OPENING, opening == null || opening.isUndefined() ? null : opening.seconds());
@@ -396,6 +412,28 @@ final class DailySimulationLoop implements StartupListener, IterationStartsListe
                 settings.jointTravelerContext() ? cohort.information.visibleForLlm(member.person.getId().toString(), day, tolls, settings.historicalEta())
                         : cohort.information.visible(member.person.getId().toString(), day), departures,
                 settings.travelerMemoryVariant.equals("ledger") ? TravelerFactLedger.build(member.memory.all(), day-1) : null);
+    }
+
+    static List<TravelerDecisionPolicy.DepartureOption> clampDepartureOptionsFifo(
+            List<TravelerDecisionPolicy.DepartureOption> departures) {
+        var latestArrival = new HashMap<List<String>, Double>();
+        var adjusted = new ArrayList<TravelerDecisionPolicy.DepartureOption>(departures.size());
+        for (var departure : departures.stream().sorted(Comparator.comparingDouble(
+                TravelerDecisionPolicy.DepartureOption::departureSeconds)).toList()) {
+            var routes = new ArrayList<TravelerDecisionPolicy.Option>();
+            for (var option : departure.routes()) {
+                double arrival = latestArrival.merge(option.links(), option.expectedArrivalSeconds(), Math::max);
+                double delta = arrival - option.expectedArrivalSeconds();
+                var eta = option.navigationEta();
+                routes.add(delta <= 1e-8 || eta == null ? option : new TravelerDecisionPolicy.Option(
+                        option.routeId(), option.links(), option.expectedCarSeconds(), arrival, option.distanceMeters(),
+                        option.estimatedMonetaryCost(), option.estimateSource(), option.experiencedCount(), option.chosenCount(),
+                        option.forecastObservedDay(), option.lastPersonalExperienceDay(), option.estimatedToll(),
+                        option.tollPolicyId(), option.tollPolicyVersion(), option.pricingKnowledge(), eta.withFifoAdjustment(delta)));
+            }
+            adjusted.add(new TravelerDecisionPolicy.DepartureOption(departure.departureSeconds(), List.copyOf(routes)));
+        }
+        return List.copyOf(adjusted);
     }
 
     private List<TravelerDecisionPolicy.Option> optionsForDeparture(int day, TravelerCohort.Member member, double departure) {
@@ -534,6 +572,9 @@ final class DailySimulationLoop implements StartupListener, IterationStartsListe
                 prediction.put("etaSource", option.estimateSource()); prediction.put("latestObservedDay", option.forecastObservedDay());
                 prediction.put("eta", eta); prediction.put("forecastDriveSeconds", option.expectedCarSeconds());
                 prediction.put("forecastArrivalSeconds", option.expectedArrivalSeconds());
+                prediction.put("rawDoorSeconds", eta.rawDoorSeconds());
+                prediction.put("rawArrivalSeconds", member.selectedDeparture + eta.rawDoorSeconds());
+                prediction.put("fifoAdjustmentSeconds", eta.fifoAdjustmentSeconds());
                 prediction.put("freeFlowDoorSeconds", member.nonCarSeconds + eta.freeFlowDriveSeconds());
                 prediction.put("actualDoorSeconds", doorSeconds); prediction.put("actualEntryWaitSeconds", result.preTrafficWaitSeconds());
                 output.appendLine("navigation-predictions.jsonl", prediction);
@@ -605,8 +646,10 @@ final class DailySimulationLoop implements StartupListener, IterationStartsListe
         var linkHours = observations.links.snapshot();
         metrics.put("fullDayLinkTraffic", PricingManager.dailyTraffic(day, linkHours));
         output.metric(metrics);
+        output.appendLine("entry-queues.jsonl", observations.carTravel.entryQueues.researchDay(day));
         if (manager != null) manager.observe(day, linkHours, tolls.state(),observations.publicCarTrips(),
-                ((Number)tolls.summary().get("totalPaid")).doubleValue(), fullDayCarTravel);
+                ((Number)tolls.summary().get("totalPaid")).doubleValue(), fullDayCarTravel,
+                observations.carTravel.entryQueues.snapshot());
         for (var link : linkHours) {
             Map<String, Object> row = new LinkedHashMap<>(link); row.put("day", day);
             output.appendLine("link-hours.jsonl", row);
@@ -688,15 +731,17 @@ final class DailySimulationLoop implements StartupListener, IterationStartsListe
         }
         if (memoryUpdater == null) return;
         int first = scenario.getConfig().controller().getFirstIteration();
-        if ((day - first + 1) % settings.travelerReflectionInterval != 0) return;
-        var controlled = cohort.members.values().stream().filter(m -> m.controlled).toList();
+        var controlled = cohort.members.values().stream().filter(m -> m.controlled
+                && settings.reflectsOnDay(m.person.getId().toString(), day, first)).toList();
+        if (controlled.isEmpty()) return;
         for(var member:controlled) if(member.memory.summaryVersion()>0 && !Objects.equals(member.memory.summaryDay(),day-settings.travelerReflectionInterval))
             throw new IllegalStateException("Previous reflection summary is missing: "+member.key);
         int window = settings.travelerReflectionInterval;
         var contexts = controlled.stream().map(m -> new TravelerMemoryReflector.Context(day, m.key, m.person.getId().toString(),
                 m.destinationPurpose, m.deadline, m.originalAttributes, m.profile, m.memory.summary(), m.memory.summaryDay(),
                 TravelerPromptRenderer.recentFacts(m.memory.recent(window),day,true,window), m.candidates.stream().map(RouteCandidate::id).toList(),
-                m.informationGroup, List.of(), settings.travelerMemoryVariant.equals("ledger") ? TravelerFactLedger.build(m.memory.all(), day) : null)).toList();
+                m.informationGroup, List.of(), settings.travelerMemoryVariant.equals("ledger") ? TravelerFactLedger.build(m.memory.all(), day) : null,
+                m.plannedDeparture)).toList();
         var tasks = contexts.stream().<Callable<TravelerMemoryReflector.Update>>map(c -> () -> memoryUpdater.update(c)).toList();
         List<TravelerMemoryReflector.Update> updates;
         try {
@@ -814,12 +859,18 @@ final class DailySimulationLoop implements StartupListener, IterationStartsListe
                 long controlledTrips = cohort.members.values().stream().filter(m -> m.controlled).count();
                 long controlledRecords = Math.multiplyExact(completedDays, controlledTrips);
                 expectedRows.put("metrics.jsonl", completedDays);
+                expectedRows.put("entry-queues.jsonl", completedDays);
                 expectedRows.put(OutputWriter.TRIP_PANEL,
                         completedDays == 0 ? 0L : 1L + Math.multiplyExact(completedDays, (long) cohort.members.size()));
                 expectedRows.put("experiences.jsonl", Math.multiplyExact(completedDays, (long)cohort.members.size()));
                 expectedRows.put("decisions.jsonl", controlledRecords);
                 expectedRows.put("executed-route-checks.jsonl", controlledRecords);
                 if (observations.navigation != null) expectedRows.put("navigation-predictions.jsonl", controlledRecords);
+                if (memoryUpdater != null) {
+                    long reflections = settings.scheduledTravelerReflections(cohort, completedDays);
+                    expectedRows.put("memory-contexts.jsonl", reflections);
+                    expectedRows.put("memory-updates.jsonl", reflections);
+                }
                 if (tolls != null && settings.pricingEnabled())
                     expectedRows.put("toll-observations.jsonl", totalPersonalTollObservations);
                 if (policy instanceof MnlTravelerPolicy) {

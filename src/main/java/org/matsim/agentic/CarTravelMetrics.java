@@ -1,22 +1,27 @@
 package org.matsim.agentic;
 
+import org.matsim.api.core.v01.Id;
 import org.matsim.api.core.v01.events.*;
+import org.matsim.api.core.v01.network.Link;
 
 import java.util.*;
 
 /** Full-day car-leg clock, including the queue before VehicleEntersTraffic. */
 final class CarTravelMetrics {
     private static final class Journey {
+        final Id<Link> origin;
         final double departure;
         Double entry;
-        Journey(double departure) { this.departure = departure; }
+        Journey(Id<Link> origin, double departure) { this.origin = origin; this.departure = departure; }
     }
+    final EntryQueueMetrics entryQueues = new EntryQueueMetrics();
     private final Map<String, Journey> active = new HashMap<>();
     private final Map<String, String> vehicles = new HashMap<>();
     private long expected, departed, completed, aborted, entryObserved;
     private double completedSeconds, completedPreTrafficSeconds, abortedSeconds;
 
     void reset() {
+        entryQueues.reset();
         active.clear(); vehicles.clear(); expected = departed = completed = aborted = entryObserved = 0;
         completedSeconds = completedPreTrafficSeconds = abortedSeconds = 0;
     }
@@ -25,13 +30,19 @@ final class CarTravelMetrics {
 
     void handle(Event event) {
         if (event instanceof PersonDepartureEvent e && "car".equals(e.getLegMode())) {
-            if (active.putIfAbsent(e.getPersonId().toString(), new Journey(e.getTime())) != null)
+            if (active.putIfAbsent(e.getPersonId().toString(), new Journey(e.getLinkId(), e.getTime())) != null)
                 throw new IllegalStateException("Overlapping car departures: " + e.getPersonId());
+            entryQueues.attempt(e.getLinkId(), e.getTime());
             departed++;
         } else if (event instanceof VehicleEntersTrafficEvent e && "car".equals(e.getNetworkMode())) {
+            entryQueues.enter(e.getLinkId(), e.getTime());
             vehicles.put(e.getVehicleId().toString(), e.getPersonId().toString());
             var journey = active.get(e.getPersonId().toString());
-            if (journey != null) journey.entry = e.getTime();
+            if (journey != null) {
+                if (journey.entry == null && journey.origin.equals(e.getLinkId()))
+                    entryQueues.waitCompleted(journey.origin, journey.departure, e.getTime());
+                journey.entry = e.getTime();
+            }
         } else if (event instanceof PersonArrivalEvent e && "car".equals(e.getLegMode())) {
             var journey = active.remove(e.getPersonId().toString());
             if (journey != null) {

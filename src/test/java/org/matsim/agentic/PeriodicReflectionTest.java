@@ -46,7 +46,7 @@ class PeriodicReflectionTest {
         };
         var out=directory.resolve("v2");
         assertEquals(0,new CommandLine(settings).execute("--config",fixture.writeScenario().toString(),"--output",out.toString(),
-                "--policy","llm","--llm-agents","all","--manager","--days","11","--concurrency","2",
+                "--policy","llm","--llm-agents","all","--manager","--days","11","--traveler-reflection-schedule","synchronous","--concurrency","2",
                 "--llm-stall-seconds","15","--max-requests","100"));
         assertEquals(11,choices.get()); assertEquals(2,memories.get()); assertEquals(11,managerMemories.get());
         var manifest = Json.readTree(java.nio.file.Files.readString(out.resolve("agentic/manifest.json")));
@@ -86,7 +86,7 @@ class PeriodicReflectionTest {
         };
         var out=directory.resolve("manager-failure");
         assertEquals(0,new CommandLine(settings).execute("--config",fixture.writeScenario().toString(),"--output",out.toString(),
-                "--policy","llm","--llm-agents","all","--manager","--days","6","--concurrency","2","--repair-attempts","1","--max-requests","80"));
+                "--policy","llm","--llm-agents","all","--manager","--days","6","--traveler-reflection-schedule","synchronous","--concurrency","2","--repair-attempts","1","--max-requests","80"));
         var updates=JsonlTestSupport.readLines(out.resolve("agentic/traveler/memory-updates.jsonl.gz")).stream().map(Json::readTree).toList();
         assertEquals(1,updates.size()); assertEquals(4,updates.getFirst().path("day").asInt());
         assertTrue(updates.getFirst().path("committed").asBoolean());

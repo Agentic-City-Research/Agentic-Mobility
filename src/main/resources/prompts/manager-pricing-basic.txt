@@ -23,6 +23,11 @@ for weighted travel/delay means; never average daily ratios. Derive car-leg comp
 empty car-trip counts mean unavailable, not zero. Inspect pricingSpatialTotals for displacement to other roads or times.
 linkTrafficTotals and entryTimeTraffic are tables with declared columns. Top delay/failure observations are selected;
 current and recently withdrawn charged roads/windows remain visible. Unlisted roads are not assumed uncongested.
+entryQueueTraffic compares the latest and preceding up-to-seven completed days at selected origin link/time bins.
+Read each recent/previous vector using metricColumns. Counts are period totals: compare per observed day when period lengths differ.
+entryDemand counts car departures at their attempt time; enteredTraffic counts successful entries at their actual entry time and can exceed entryDemand in a bin.
+meanEntryWaitSeconds pools successfully matched waits by attempt time, including zero waits. Null means no matched wait; queued or failed attempts without an entry are excluded from the mean.
+Read adjacent bins for buildup and dissipation. The count gap alone is not a queue length; unlisted bins have unknown conditions.
 policyFeedback retains the last two executed policy-version effects and pools older, non-overlapping days once;
 a version change alone is not a price intervention. Free-period references overlap older summaries and must not be added.
 policyFeedback.trackedChargingWindows.windows rows follow windowColumns; each nested phases table follows phaseColumns.

@@ -4,7 +4,7 @@ import java.util.*;
 
 /** Deterministic public-input compression; full observations remain in the research archive. */
 final class ManagerCompactContext {
-    static final String VERSION = "morning-manager-compact-v5-daily-means";
+    static final String VERSION = "morning-manager-compact-v6-entry-queues";
     static final int TOP_DELAY_LINKS = 20, TOP_FAILURE_LINKS = 10, TOP_DELAY_BINS = 20, TOP_FAILURE_BINS = 10;
     static final List<String> NETWORK_COLUMNS = List.of("linkId", "fromNode", "toNode", "lengthType", "roadType");
     static final List<String> ROAD_TYPE_COLUMNS = List.of("freeSpeedMetersPerSecond", "numberOfLanes", "rawCapacity");
@@ -38,6 +38,7 @@ final class ManagerCompactContext {
         result.put("policyFeedback", feedback(feedback));
         roads(result, full, trackedWindows, policy);
         result.put("entryTimeTraffic", bins(window, trackedWindows));
+        if (full.containsKey("entryQueueTraffic")) result.put("entryQueueTraffic", full.get("entryQueueTraffic"));
         result.put("measurementScope", "Completed full-link travel/delay; separate partial/aborted/unfinished traversals and all-started car-leg completions. Periods and trends are descriptive, not matched causal effects.");
         var ordered = new LinkedHashMap<String,Object>();
         // Exact static topology/dictionaries precede policy/day/traffic. Do not move

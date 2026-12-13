@@ -53,4 +53,55 @@ class HistoricalNavigationEtaTest {
         eta.freezeForDay(2);
         assertNull(eta.estimate(2,route,810,35).latestObservedDay(),"Day 0 is outside the rolling window");
     }
+
+    @Test void recencyWeightsDailyMeansAndKeepsTheRawSampleThreshold() {
+        var a = new HistoricalNavigationEta(NetworkUtils.createNetwork(), 3600, 5, 900, 5, .30, true);
+        var b = new HistoricalNavigationEta(NetworkUtils.createNetwork(), 3600, 5, 900, 5, 0, false);
+        var link = Id.createLinkId("start");
+        for (var estimator : List.of(a, b)) {
+            for (int day = 0; day <= 1; day++) {
+                estimator.freezeForDay(day);
+                estimator.reset(day);
+                int count = day == 0 ? 4 : 1;
+                double wait = day == 0 ? 100 : 10;
+                for (int i = 0; i < count; i++) {
+                    var person = Id.createPersonId(i);
+                    estimator.handleEvent(new PersonDepartureEvent(100, person, link, "car", "car"));
+                    estimator.handleEvent(new VehicleEntersTrafficEvent(100 + wait, person, link, Id.createVehicleId(i), "car", 0.5));
+                }
+                estimator.commitCompletedDay(day, null);
+            }
+            estimator.freezeForDay(2);
+        }
+        assertEquals(82, b.estimate(2, List.of(link), 100, 0).detail().entryWaitSeconds(), 1e-9);
+        var exact = a.estimate(2, List.of(link), 100, 0).detail();
+        var adjacent = a.estimate(2, List.of(link), 1000, 0).detail();
+        assertEquals(80 / 1.7, exact.entryWaitSeconds(), 1e-9);
+        assertEquals(exact.entryWaitSeconds(), adjacent.entryWaitSeconds(), 1e-9);
+        assertEquals("exact", exact.waitSource());
+        assertEquals("adjacent", adjacent.waitSource());
+    }
+
+    @Test void fifoKeepsRawDurationAndDoesNotShiftOtherRoutes() {
+        var base = option("a", "road-a", 1000, 130);
+        var inverted = option("a", "road-a", 1060, 40);
+        var otherRoute = option("b", "road-b", 1060, 30);
+        var result = DailySimulationLoop.clampDepartureOptionsFifo(List.of(
+                new TravelerDecisionPolicy.DepartureOption(1060, List.of(inverted, otherRoute)),
+                new TravelerDecisionPolicy.DepartureOption(1000, List.of(base))));
+        var corrected = result.getLast().routes().getFirst();
+        assertSame(base, result.getFirst().routes().getFirst());
+        assertSame(otherRoute, result.getLast().routes().getLast());
+        assertEquals(1130, corrected.expectedArrivalSeconds());
+        assertEquals(40, corrected.navigationEta().rawDoorSeconds());
+        assertEquals(30, corrected.navigationEta().fifoAdjustmentSeconds());
+        assertEquals(inverted.expectedCarSeconds(), corrected.expectedCarSeconds());
+        assertEquals(inverted.navigationEta().entryWaitSeconds(), corrected.navigationEta().entryWaitSeconds());
+    }
+
+    private static TravelerDecisionPolicy.Option option(String route, String link, double time, double duration) {
+        return new TravelerDecisionPolicy.Option(route, List.of("start", link), 25, time + duration, 100, 1.0,
+                HistoricalNavigationEta.HISTORICAL, 0, 0, 0, null, 0.0, null, 0, null,
+                new TravelerDecisionPolicy.NavigationEta(5, duration, 15, "exact", 0, 0));
+    }
 }

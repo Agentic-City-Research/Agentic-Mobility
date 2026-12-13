@@ -56,6 +56,7 @@ public final class OutputWriter implements AutoCloseable {
         // summary/
         map.put("metrics.jsonl", "summary/metrics.jsonl");
         map.put("link-hours.jsonl", "summary/link-hours.jsonl");
+        map.put("entry-queues.jsonl", "summary/entry-queues.jsonl");
         // panel/
         map.put("trip-panel.csv", "panel/trip-panel.csv");
         // traveler/
@@ -68,7 +69,7 @@ public final class OutputWriter implements AutoCloseable {
                 "memory-contexts.jsonl", "memory-attempts.jsonl", "memory-updates.jsonl", "memory-final.jsonl",
                 "route-use.jsonl", "payment-memory-final.jsonl",
                 "ledger-views.jsonl",
-                "navigation-observations.jsonl", "navigation-predictions.jsonl",
+                "navigation-observations.jsonl", "navigation-predictions.jsonl", "navigation-fifo-adjustments.jsonl",
                 "baseline-parameters.json", "baseline-contexts.jsonl", "baseline-choices.jsonl")) {
             map.put(name, "traveler/" + name);
         }

@@ -155,7 +155,7 @@ class FixedTollPolicyTest {
         return settings;
     }
     private int execute(AgenticMobilityRunner settings, Path config, Path out, String... extra) {
-        var args = new ArrayList<>(List.of("--config", config.toString(), "--output", out.toString(),
+        var args = new ArrayList<>(List.of("--config", config.toString(), "--output", out.toString(), 
                 "--policy", "mnl", "--llm-agents", "0", "--seed", "4711", "--demand", "100"));
         args.addAll(Arrays.asList(extra));
         return new CommandLine(settings).execute(args.toArray(String[]::new));

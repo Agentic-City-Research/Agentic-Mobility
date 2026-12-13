@@ -15,6 +15,9 @@ trafficMetricColumns declares totals vector order. Divide totals by observedDays
 traversals for weighted traversal means. Car-leg completion rate is completed/started; missing data is unknown, not zero.
 Delay/travel measure completed full links, not complete OD journeys. Aborted, unfinished and partial counts are separate.
 Full-day car person-hours include entry waiting and are null if any planned leg is incomplete. Completed pre-traffic wait covers only completed legs with observed traffic entry; observed lower bounds are not complete totals.
+entryQueueTraffic compares selected origin link/time bins for today and the preceding observed day. Decode the vectors using metricColumns.
+entryDemand is timed by attempt and enteredTraffic by actual entry, so enteredTraffic may exceed demand in a bin. meanEntryWaitSeconds is assigned to the attempt bin and covers only matched successful entries, including zero waits. Null means no matched wait.
+Compare adjacent bins when describing queue buildup or dissipation. The count gap alone is not a queue length; unlisted bins have unknown conditions.
 Lower delay with fewer completed car legs or more aborted/unfinished trips does not establish improvement.
 Check priced-link and other-road outcomes for congestion displacement. Revenue is an aggregate receipt, not the objective.
 One day is preliminary evidence. Seven-day trends do not certify convergence; consecutive days are not independent replications.

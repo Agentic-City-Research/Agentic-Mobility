@@ -89,7 +89,8 @@ class TravelerMemoryReflectionTest {
         assertEquals(7, c.recentExperiences().getLast().day());
         assertTrue(prompt.contains("important event from day zero"));
         assertTrue(prompt.contains("Age: 35")); assertTrue(prompt.contains("FIXED SYNTHETIC PROFILE"));
-        assertTrue(prompt.contains("32400.0 seconds after midnight"));
+        assertTrue(prompt.contains("Required arrival by: 09:00:00"));
+        assertTrue(prompt.contains("Recent 3-day punctuality: 0/3 late (all on time)."));
         assertTrue(prompt.contains("AVAILABLE ROUTE IDENTIFIERS FOR THIS TRIP: [\"c0\",\"c1\"]"));
         var records = JointChoiceTestSupport.tableRows(prompt,"RECENT ACTUAL EXPERIENCES");
         assertEquals(3,records.size()); assertEquals(5,records.getFirst().get(0).asInt());
@@ -110,6 +111,35 @@ class TravelerMemoryReflectionTest {
         var wrongPool = new TravelerMemoryReflector.Context(7, "p/0", "p", "work", 32400.0, Map.of(), null,
                 memory.summary(), memory.summaryDay(), memory.recent(3), List.of("c0"));
         assertThrows(IllegalArgumentException.class, () -> TravelerMemoryReflector.render(wrongPool));
+    }
+
+    @Test void reflectionCountsOnlyAssessedArrivalsAndDisplaysLatenessRange() {
+        var facts = List.of(
+                new TravelerMemory.Experience(0, "c0", 100, 32430.0, 30.0),
+                new TravelerMemory.Experience(1, "c0", 100, 36240.0, 3840.0),
+                new TravelerMemory.Experience(2, "c0", null, null, null, true),
+                new TravelerMemory.Experience(3, "c0", 100, 31320.0, 0.0),
+                new TravelerMemory.Experience(4, "c0", 100, 35761.0, 3361.0));
+        var context = new TravelerMemoryReflector.Context(4, "p/0", "p", "work", 32400.0, Map.of(), null,
+                "", null, facts, List.of("c0"));
+        String prompt = TravelerMemoryReflector.render(context);
+        assertTrue(prompt.contains("Recent 5-day punctuality: 3/4 late (range +<1m to +64m; latest arrived 09:56:01 (LATE +56m); 1 without a punctuality result)."));
+        var title = "RECENT ACTUAL EXPERIENCES";
+        var rows = JointChoiceTestSupport.tableRows(prompt, title);
+        int arrival = JointChoiceTestSupport.tableColumnIndex(prompt, title, "arrClock");
+        int punctuality = JointChoiceTestSupport.tableColumnIndex(prompt, title, "punctuality");
+        assertEquals("09:00:30", rows.getFirst().get(arrival).asText());
+        assertEquals("LATE +<1m", rows.getFirst().get(punctuality).asText());
+        assertTrue(rows.get(2).get(arrival).isNull());
+        assertTrue(rows.get(2).get(punctuality).isNull());
+        assertEquals("08:42:00", rows.get(3).get(arrival).asText());
+        assertEquals("ON_TIME", rows.get(3).get(punctuality).asText());
+
+        var noDeadline = new TravelerMemoryReflector.Context(0, "p/0", "p", "secondary", null, Map.of(), null,
+                "", null, List.of(new TravelerMemory.Experience(0, "c0", 100, 31320.0, null)), List.of("c0"));
+        String noDeadlinePrompt = TravelerMemoryReflector.render(noDeadline);
+        assertTrue(noDeadlinePrompt.contains("Recent 1-day punctuality: unavailable (no arrival deadline)."));
+        assertTrue(JointChoiceTestSupport.tableRows(noDeadlinePrompt, title).getFirst().get(punctuality).isNull());
     }
 
     @Test void summaryValidationRejectsFutureResultsAndBadJsonWithoutChangingState() throws Exception {
@@ -215,7 +245,7 @@ class TravelerMemoryReflectionTest {
         Path out = directory.resolve("closed-loop");
         assertEquals(0, new CommandLine(settings).execute("--policy", "llm", "--llm-agents", "3", "--demand", "100",
                 "--sample-persons", "40", "--days", "7", "--traveler-reflection-interval", "1", "--seed", "4711", "--concurrency", "2", "--max-requests", "100",
-                "--response-format", "json_schema", "--history-window", "2",
+                "--response-format", "json_schema", "--history-window", "2", 
                 "--departure-order", "descending", "--output", out.toString()));
         var updates = new HashMap<String, String>();
         for (String line : readLines(out.resolve("agentic/traveler/memory-updates.jsonl.gz"))) {
@@ -280,7 +310,7 @@ class TravelerMemoryReflectionTest {
             assertEquals(row.get("basePromptHash").asText(), TravelerPromptRenderer.hash(sys + "\n" + rendered),
                     "Deduplicated template + decision context must reconstruct the exact hashed prompt");
             assertFalse(rendered.contains("YOUR LONG-TERM ROUTE USE"));
-            assertEquals(TravelerPromptRenderer.COMPACT_TABLES_VERSION, row.get("templateVersion").asText());
+            assertEquals(TravelerPromptRenderer.READABLE_DEPARTURES_VERSION, row.get("templateVersion").asText());
             var canonical = ctx.departureOptions().stream().map(TravelerDecisionPolicy.DepartureOption::departureSeconds).toList();
             var displayed = row.get("displayedDepartureSeconds");
             assertTrue(displayed.isArray() && displayed.size() == canonical.size() && !canonical.isEmpty());
@@ -306,7 +336,7 @@ class TravelerMemoryReflectionTest {
         var manifest = Json.readTree(Files.readString(out.resolve("agentic/manifest.json")));
         assertEquals(1, manifest.get("memoryReflectionExperienceLimit").asInt());
         assertFalse(manifest.get("cumulativeRouteCountsSuppliedToLlm").asBoolean());
-        assertEquals(6, manifest.get("memoryReflectionInputs").size());
+        assertEquals(7, manifest.get("memoryReflectionInputs").size());
         assertEquals(240, manifest.get("memoryTargetChars").asInt());
         assertEquals(500, manifest.get("memoryMaxChars").asInt());
         assertFalse(manifest.get("memoryRecoveryEnabled").asBoolean());

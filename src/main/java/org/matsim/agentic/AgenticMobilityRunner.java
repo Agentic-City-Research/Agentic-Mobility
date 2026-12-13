@@ -74,6 +74,15 @@ public final class AgenticMobilityRunner implements Callable<Integer> {
     @Option(names = "--departure-before-seconds", defaultValue = "3600", description = "Earlier departure allowance relative to original input departure (60 minutes)") int departureBeforeSeconds = 3600;
     @Option(names = "--eta-window-days", defaultValue = "5", description = "Number of completed calendar days in the historical navigation window") int etaWindowDays = 5;
     @Option(names = "--eta-bin-seconds", defaultValue = "900", description = "Time-of-day bucket for historical road times and origin waiting") int etaBinSeconds = 900;
+    @Option(names = "--eta-weighting", defaultValue = "equal-day", description = "equal-day or flow-weighted")
+    String etaWeighting = "equal-day";
+    @Option(names = "--eta-decay", defaultValue = "0.30", description = "Daily recency decay in [0, 0.9]; 0 gives no decay")
+    double etaDecay = 0.30;
+    @Option(names = "--eta-fifo-clamp", negatable = true, fallbackValue = "true",
+            description = "Enforce ordered arrivals for the same route; log raw and corrected estimates")
+    boolean etaFifoClamp;
+    @Option(names = "--traveler-schedule-guidance", defaultValue = "none", description = "none or friction")
+    String travelerScheduleGuidance = "none";
     @Option(names = "--eta-min-samples", defaultValue = "5", description = "Minimum observations needed per bucket before using its mean") int etaMinSamples = 5;
     @Option(names = "--departure-after-seconds", defaultValue = "1800", description = "Later departure allowance relative to original input departure (30 minutes)") int departureAfterSeconds = 1800;
     @Option(names = "--departure-step-seconds", defaultValue = "900", description = "Departure option spacing (15 minutes), anchored to original departure") int departureStepSeconds = 900;
@@ -87,6 +96,9 @@ public final class AgenticMobilityRunner implements Callable<Integer> {
     void setHistoryDays(int days) { historyDays = days; historyDaysExplicit = true; }
     @Option(names = "--traveler-memory-variant", defaultValue = "original", description = "original, dedup-prompt, or ledger") String travelerMemoryVariant = "original";
     @Option(names = "--traveler-reflection-interval", defaultValue = "5", description = "Traveler reflection interval: 1 or 5 simulation days") int travelerReflectionInterval = 5;
+    @Option(names = "--traveler-reflection-schedule", defaultValue = "staggered", description = "staggered or synchronous")
+    String travelerReflectionSchedule = "staggered";
+    @Mixin TravelerMemoryModelOptions memoryModelOptions = new TravelerMemoryModelOptions();
     @Option(names = "--parallel-role-reflection", defaultValue = "true", negatable = true, description = "Run manager and traveler reflections concurrently after public observations are fixed") boolean parallelRoleReflection = true;
     @Option(names = "--memory-max-chars", defaultValue = "500", description = "Hard summary limit, 1..500 Unicode characters; prompt target 240") int memoryMaxChars = TravelerMemoryReflector.MAX_CHARACTERS;
     @Option(names = "--memory-max-output-tokens", defaultValue = "1024", description = "Reflection response limit; choice uses --max-output-tokens") int memoryMaxOutputTokens = 1024;
@@ -98,7 +110,7 @@ public final class AgenticMobilityRunner implements Callable<Integer> {
     @Option(names = "--departure-order", defaultValue = "ascending", description = "ascending | descending | shuffle; traveler prompt only") String departureOrder = "ascending";
     @Option(names = "--departure-order-seed", defaultValue = "0") long departureOrderSeed;
     @Option(names = "--compact-prompt-tables", negatable = true, defaultValue = "true", fallbackValue = "true",
-            description = "Use compact lossless traveler prompt tables (v16); --no-compact-prompt-tables retains v15 tables")
+            description = "Use compact traveler prompt tables; --no-compact-prompt-tables selects v15 tables")
     boolean compactPromptTables = true;
     @Option(names = "--candidate-search-limit", defaultValue = "10000", description = "Maximum BFS-LE subnetwork states per OD") int candidateSearchLimit;
     @Option(names = "--candidate-pool-size", defaultValue = "16", description = "Distinct BFS-LE paths to collect before selecting up to four; >=4") int candidatePoolSize;
@@ -129,8 +141,30 @@ public final class AgenticMobilityRunner implements Callable<Integer> {
     boolean historicalEta() { return "llm".equals(policyName) && llmAgents != null && !llmAgents.matches("0+"); }
     String travelerPromptVersion() {
         if (!historicalEta()) return TravelerPromptRenderer.VERSION;
-        return compactPromptTables ? TravelerPromptRenderer.COMPACT_TABLES_VERSION : TravelerPromptRenderer.SHARED_TOLL_VERSION;
+        return compactPromptTables ? TravelerPromptRenderer.READABLE_DEPARTURES_VERSION : TravelerPromptRenderer.SHARED_TOLL_VERSION;
     }
+    LlmClientConfig memoryModelConfig() {
+        return memoryModelOptions.resolve(llmConfig, memoryMaxOutputTokens);
+    }
+
+    int firstReflectionOffset(String personId) {
+        return travelerReflectionSchedule.equals("staggered")
+                ? Math.floorMod(personId.hashCode(), travelerReflectionInterval) : travelerReflectionInterval - 1;
+    }
+
+    boolean reflectsOnDay(String personId, int day, int firstDay) {
+        int elapsed = day - firstDay;
+        return elapsed >= 0 && elapsed % travelerReflectionInterval == firstReflectionOffset(personId);
+    }
+
+    long scheduledTravelerReflections(TravelerCohort cohort, long days) {
+        return cohort.members.values().stream().filter(m -> m.controlled)
+                .mapToLong(m -> {
+                    int offset = firstReflectionOffset(m.person.getId().toString());
+                    return days <= offset ? 0 : 1 + (days - offset - 1) / travelerReflectionInterval;
+                }).sum();
+    }
+
     boolean fixedTollsEnabled() { return fixedTollPolicyFile != null; }
     boolean pricingEnabled() { return managerEnabled || fixedTollsEnabled(); }
     LlmClientConfig managerModelConfig(int tokens) {
@@ -147,6 +181,10 @@ public final class AgenticMobilityRunner implements Callable<Integer> {
         validateOptions();
         llmConfig.timeoutSeconds = timeoutSeconds; llmConfig.llmStallSeconds = stallSeconds; llmConfig.maxRequests = maxRequests;
         if (managerEnabled) managerLlmConfig = managerModelOptions.resolve(llmConfig);
+        if (reflects() && pythonAgentUrl == null) {
+            TravelerModelOptions.applySamplingDefaults(llmConfig);
+            memoryModelConfig();
+        }
         Config config = ConfigUtils.loadConfig(configFile.toAbsolutePath().toString());
         if (seed != null) config.global().setRandomSeed(seed);
         long actualSeed = config.global().getRandomSeed();
@@ -203,7 +241,7 @@ public final class AgenticMobilityRunner implements Callable<Integer> {
                 profileFile == null ? null : TravelerProfiles.read(profileFile));
         long totalDays = config.controller().getLastIteration() - config.controller().getFirstIteration() + 1L;
         long minimumCalls = policyName.equals("llm") ? cohort.members.values().stream().filter(m -> m.controlled).count()
-                * (totalDays + totalDays / travelerReflectionInterval) : 0;
+                * totalDays + scheduledTravelerReflections(cohort, totalDays) : 0;
         long minimumTravelerCalls = minimumCalls;
         minimumCalls += managerEnabled ? PricingManager.minimumCalls(config.controller().getFirstIteration(), config.controller().getLastIteration(), managerUpdateInterval) : 0;
         minimumCalls += managerEnabled ? PricingManager.minimumMemoryCalls(config.controller().getFirstIteration(), config.controller().getLastIteration()) : 0;
@@ -303,6 +341,13 @@ public final class AgenticMobilityRunner implements Callable<Integer> {
                 || etaBinSeconds < 60 || etaBinSeconds > 3600 || etaMinSamples < 1)
             throw new IllegalArgumentException("Invalid traveler ETA settings: window 1..30 days, bin 60..3600 seconds and positive minimum samples");
         if (!historyDaysExplicit) historyDays = travelerReflectionInterval;
+        if (!Set.of("equal-day", "flow-weighted").contains(etaWeighting)
+                || !Double.isFinite(etaDecay) || etaDecay < 0 || etaDecay > 0.9)
+            throw new IllegalArgumentException("Invalid ETA weighting or decay");
+        if (!Set.of("none", "friction").contains(travelerScheduleGuidance))
+            throw new IllegalArgumentException("--traveler-schedule-guidance must be none or friction");
+        if (!Set.of("staggered", "synchronous").contains(travelerReflectionSchedule))
+            throw new IllegalArgumentException("--traveler-reflection-schedule must be staggered or synchronous");
         modelOptions.apply(llmConfig);
         if (!Set.of("original", "reverse", "shuffle").contains(candidateOrder)) throw new IllegalArgumentException("Invalid --candidate-order");
         if (!TravelerPromptRenderer.DEPARTURE_ORDERS.contains(departureOrder)) throw new IllegalArgumentException("Invalid --departure-order");
@@ -401,6 +446,7 @@ public final class AgenticMobilityRunner implements Callable<Integer> {
         result.put("archiveLayout", Map.of(
                 "rootDirectory", OutputWriter.ARCHIVE_DIR,
                 "summaryDirectory", "agentic/summary",
+                "entryQueueResearchOutput", "agentic/summary/entry-queues.jsonl.gz",
                 "panelOutput", "agentic/panel/trip-panel.csv.gz",
                 "travelerDirectory", "agentic/traveler",
                 "managerDirectory", pricingEnabled() ? "agentic/manager" : "disabled"));
@@ -446,7 +492,7 @@ public final class AgenticMobilityRunner implements Callable<Integer> {
             var managerContext = new LinkedHashMap<String, Object>(Map.of("templateVersion", PricingManager.VERSION,
                     "environmentVersion", ManagerEnvironment.VERSION, "feedbackVersion", ManagerFeedback.VERSION,
                     "feedbackMode", PricingManager.FEEDBACK_MODE, "matchedNoPricingCounterfactualAvailable", false,
-                    "informationComponents", List.of("publicEnvironment", "roadCorridors", "currentTraffic", "executionSchedule", "policyFeedback", "trackedChargingWindows", "pricingControls", "managerMemory", "previousDecision"),
+                    "informationComponents", List.of("publicEnvironment", "roadCorridors", "currentTraffic", "entryQueueTraffic", "executionSchedule", "policyFeedback", "trackedChargingWindows", "pricingControls", "managerMemory", "previousDecision"),
                     "environmentOutput", "agentic/manager/manager-public-environment.json",
                     "evaluationOutput", "agentic/manager/manager-policy-evaluations.jsonl.gz",
                     "decisionOutput", "agentic/manager/manager-decisions.jsonl.gz",
@@ -561,13 +607,27 @@ public final class AgenticMobilityRunner implements Callable<Integer> {
         result.put("forecastModel", historicalEta()
                 ? "Shared, past-day navigation estimates by route and departure; no current-day observations used"
                 : "Identical static free-flow route time/distance for both information groups on every day; no network historical/live traffic supplied; personal actual experiences remain visible");
-        if (historicalEta()) result.put("travelerEta", Map.of("mode", "historical", "windowDays", etaWindowDays,
-                "binSeconds", etaBinSeconds, "minimumSamples", etaMinSamples, "observations", "agentic/traveler/navigation-observations.jsonl.gz",
-                "predictions", "agentic/traveler/navigation-predictions.jsonl.gz", "fallback", "pool adjacent bins, then free-flow road time and zero unobserved wait",
-                "feeEstimation", "unchanged: free-flow entry clocks and existing toll visibility"));
+        if (historicalEta()) {
+            var eta = new LinkedHashMap<String, Object>();
+            eta.put("mode", "historical");
+            eta.put("windowDays", etaWindowDays);
+            eta.put("weighting", etaWeighting);
+            eta.put("decay", etaDecay);
+            eta.put("fifoClamp", etaFifoClamp);
+            eta.put("binSeconds", etaBinSeconds);
+            eta.put("minimumSamples", etaMinSamples);
+            eta.put("observations", "agentic/traveler/navigation-observations.jsonl.gz");
+            eta.put("predictions", "agentic/traveler/navigation-predictions.jsonl.gz");
+            if (etaFifoClamp) eta.put("fifoAdjustments", "agentic/traveler/navigation-fifo-adjustments.jsonl.gz");
+            eta.put("fallback", "pool adjacent bins, then free-flow road time and zero unobserved wait");
+            eta.put("feeEstimation", "free-flow entry clocks and existing toll visibility");
+            result.put("travelerEta", eta);
+        }
+        result.put("travelerScheduleGuidance", travelerScheduleGuidance);
         result.put("personalMemory", travelerMemoryVariant.equals("ledger") ? "LLM sees private factual ledger, recent facts, and self-written memory; own link/bin toll observations are separate" : "LLM prompts use self-written memory, recent experiences, and own latest link/bin toll observations, not cumulative route counts; no smoothing or habit weight");
         result.put("travelerMemoryVariant", travelerMemoryVariant);
         result.put("travelerReflectionInterval", travelerReflectionInterval);
+        result.put("travelerReflectionSchedule", travelerReflectionSchedule);
         result.put("parallelRoleReflection", parallelRoleReflection);
         result.put("experimentProtocolVersion", "standard");
         result.put("memoryMode", "llm"); result.put("selfWrittenMemoryEnabled", reflects() && !cohort.controlledPersons.isEmpty());
@@ -578,14 +638,14 @@ public final class AgenticMobilityRunner implements Callable<Integer> {
         result.put("travelerOutputAttempts",Map.of("maximumTotalAttempts",repairAttempts,"maximumRetries",repairAttempts-1,
                 "truncationHandling","Reject without salvaging JSON, truncating memory or inventing actions","lateArrivalIsOutputError",false));
         result.put("memoryRecoveryEnabled", false);
-        result.put("memoryUpdateTiming", travelerReflectionInterval == 1 ? "After actual QSim outcomes are recorded, before iteration completion; next day only" : "After every fifth simulation day; committed before next iteration, previous summary retained on other days");
+        result.put("memoryUpdateTiming", travelerReflectionInterval == 1 ? "After actual QSim outcomes are recorded, before iteration completion; next day only" : "After each traveler’s scheduled day; committed before next iteration, previous summary retained on other days");
         result.put("memoryReflectionInputs", List.of("previous self-written summary", "recent actual experiences including today",
-                "personal attributes", "fixed profile", "arrival deadline", "available route identifiers"));
+                "personal attributes", "fixed profile", "original planned departure", "arrival deadline", "available route identifiers"));
         result.put("memoryReflectionExperienceLimit", travelerReflectionInterval);
         result.put("cumulativeRouteCountsSuppliedToLlm", travelerMemoryVariant.equals("ledger"));
         result.put("memoryFailurePolicy", "Fail experiment after bounded repairs/retries; no silent reuse of stale summary");
         result.put("llmCallsPerControlledTripDay", policyName.equals("llm") ? (travelerReflectionInterval == 1 ? 2 : 1) : 0);
-        result.put("travelerCallSchedule", travelerReflectionInterval == 1 ? "choice and reflection daily" : "choice daily; reflection every fifth simulation day");
+        result.put("travelerCallSchedule", travelerReflectionInterval == 1 ? "choice and reflection daily" : "choice daily; each traveler reflects every five days");
         result.put("personalProfiles", Map.of("mode", personalProfiles, "source", personalProfiles.equals("input") ? "input attributes only"
                         : profileFile == null ? "seeded synthetic legacy categories" : "imported fixed profiles",
                 "seed", profileSeed == null ? populationSeed : profileSeed,
@@ -634,6 +694,7 @@ public final class AgenticMobilityRunner implements Callable<Integer> {
                         : "Native selected-plan activity ends retained; actual times can be delayed by earlier activities or queues",
                 "measurement", "Original, selected and actual departure separately recorded; full-day traffic objective, fixed analysis/peak windows are auxiliary"));
         result.put("linkMeasurementBinSeconds", managerEnabled ? ManagerPolicyRules.OBSERVATION_BIN_SECONDS : LinkTrafficMetrics.BIN_SECONDS);
+        result.put("entryQueueBinSeconds", EntryQueueMetrics.BIN_SECONDS);
         result.put("deadlineTreatment", "Latest activity start is observed, not a hard guarantee; scoring parameters are unchanged");
         result.put("evaluationProtocol", Map.of(
                 "primaryEfficiency", "Full-day PersonDeparture(car) to PersonArrival(car) person-hours, including pre-traffic waiting; complete total is null unless all planned car legs finish",
@@ -647,7 +708,7 @@ public final class AgenticMobilityRunner implements Callable<Integer> {
             modelSettings.put("concurrency", concurrency); modelSettings.put("maxOutputAttempts", repairAttempts);
             modelSettings.put("stallSeconds", stallSeconds); modelSettings.put("maxRequests", maxRequests);
             result.put("llmSettings", modelSettings);
-            if (reflects()) result.put("memoryModelSettings", llmConfig.withOutputLimit(memoryMaxOutputTokens).publicModelSettings());
+            if (reflects()) result.put("memoryModelSettings", memoryModelConfig().publicModelSettings());
         }
         result.put("source", "Local enriched Sioux Falls files, public car-only doubled-demand lineage DOI 10.17632/2332kg48c8.3; local hashes identify inputs, not a claim of byte-for-byte download verification");
         result.put("designChanges", List.of("native full-day ReRoute and ChangeExpBeta for everyone, including controlled persons' other trips",

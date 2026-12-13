@@ -5,7 +5,7 @@ import java.util.concurrent.atomic.AtomicLong;
 
 /** Post-QSim reflection; returns a proposal, never mutates trip state inside a worker. */
 final class TravelerMemoryReflector {
-    static final String VERSION = "morning-reflection-v10-period-window";
+    static final String VERSION = "morning-reflection-v13-punctuality-correction";
     static final int RECENT_EXPERIENCE_LIMIT = 5;
     static final int TARGET_CHARACTERS = 240;
     static final int MAX_CHARACTERS = 500;
@@ -14,9 +14,10 @@ final class TravelerMemoryReflector {
                    Double latestArrivalSeconds, Map<String, Object> personAttributes, TravelerProfile profile,
                    String previousMemory, Integer previousMemoryDay,
                    List<TravelerMemory.Experience> recentExperiences, List<String> availableRouteIds,
-                   String informationGroup, List<TravelerDecisionPolicy.TollObservation> personalPayments, TravelerFactLedger.View ledger) {
+                   String informationGroup, List<TravelerDecisionPolicy.TollObservation> personalPayments, TravelerFactLedger.View ledger,
+                   Double plannedDepartureSeconds) {
         public Context(int day, String tripId, String personId, String destinationPurpose, Double latestArrivalSeconds, Map<String, Object> personAttributes, TravelerProfile profile, String previousMemory, Integer previousMemoryDay, List<TravelerMemory.Experience> recentExperiences, List<String> availableRouteIds, String informationGroup, List<TravelerDecisionPolicy.TollObservation> personalPayments) {
-            this(day, tripId, personId, destinationPurpose, latestArrivalSeconds, personAttributes, profile, previousMemory, previousMemoryDay, recentExperiences, availableRouteIds, informationGroup, personalPayments, null);
+            this(day, tripId, personId, destinationPurpose, latestArrivalSeconds, personAttributes, profile, previousMemory, previousMemoryDay, recentExperiences, availableRouteIds, informationGroup, personalPayments, null, null);
         }
         public Context(int day, String tripId, String personId, String destinationPurpose,
                        Double latestArrivalSeconds, Map<String, Object> personAttributes, TravelerProfile profile,
@@ -62,16 +63,20 @@ final class TravelerMemoryReflector {
         s.append("AVAILABLE ROUTE IDENTIFIERS FOR THIS TRIP: ").append(Json.write(c.availableRouteIds())).append(".\n");
         if (c.availableRouteIds().size() == 1) s.append("Only one route is available; do not plan to switch to an invented alternative.\n");
         TravelerPromptRenderer.appendPersonalInformation(s, c.personAttributes(), c.profile(), c.destinationPurpose());
+        if (c.plannedDepartureSeconds() != null)
+            s.append("Original planned departure: ").append(TravelerPromptRenderer.clock(c.plannedDepartureSeconds())).append(".\n");
         if (c.latestArrivalSeconds() != null)
-            s.append("The fixed required arrival time is ").append(c.latestArrivalSeconds()).append(" seconds after midnight; it is unchanged.\n");
+            s.append("Required arrival by: ").append(TravelerPromptRenderer.clock(c.latestArrivalSeconds())).append(".\n");
         else s.append("No arrival deadline is supplied for this destination.\n");
         s.append("REFLECT AFTER SIMULATION DAY ").append(c.day()).append('\n');
-        s.append("Recent factual window includes today: simulation days ").append(Math.max(0,c.day()-window+1))
+        s.append("Recent factual window includes today: simulation days ").append(c.recentExperiences().getFirst().day())
                 .append(" through ").append(c.day()).append(". The previous summary is continuous personal memory, not part of this window.\n");
         s.append("YOUR PREVIOUS SELF-WRITTEN MEMORY\n");
         if (c.previousMemory().isBlank()) s.append("Empty; no pre-experiment experiences are assumed.\n");
         else s.append("Last updated after simulation day ").append(c.previousMemoryDay()).append(".\n").append(c.previousMemory()).append('\n');
-        TravelerPromptRenderer.appendExperiences(s,c.recentExperiences(),"RECENT ACTUAL EXPERIENCES INCLUDING TODAY, OLDEST FIRST");
+        appendPunctualitySummary(s, c);
+        TravelerPromptRenderer.appendExperiences(s,c.recentExperiences(), "RECENT ACTUAL EXPERIENCES INCLUDING TODAY, OLDEST FIRST",
+                false, c.plannedDepartureSeconds(), true);
         if (c.personalPayments() != null && !c.personalPayments().isEmpty()) {
             s.append("YOUR OWN ACTUAL PAID ROAD ENTRIES, INCLUDING OTHER TRIPS\ncolumns=[day,linkId,entry_s,amount]\n");
             c.personalPayments().forEach(e -> TravelerPromptRenderer.appendPayment(s, e));
@@ -79,6 +84,35 @@ final class TravelerMemoryReflector {
         TravelerFactLedger.append(s, c.ledger(), c.day());
         s.append("Update your notes for future days.\n");
         return s.toString();
+    }
+
+    private static void appendPunctualitySummary(StringBuilder s, Context c) {
+        var facts = c.recentExperiences();
+        int days = c.day() - facts.getFirst().day() + 1;
+        s.append("Recent ").append(days).append("-day punctuality: ");
+        if (c.latestArrivalSeconds() == null) {
+            s.append("unavailable (no arrival deadline).\n");
+            return;
+        }
+        var assessed = facts.stream().map(TravelerPromptRenderer::assessedLateness).filter(Objects::nonNull).toList();
+        if (assessed.isEmpty()) {
+            s.append("unavailable (no completed arrival with a measured lateness).\n");
+            return;
+        }
+        var late = assessed.stream().filter(t -> t > 0).mapToDouble(Double::doubleValue).summaryStatistics();
+        int unassessed = facts.size() - assessed.size();
+        s.append(late.getCount()).append('/').append(assessed.size()).append(" late (");
+        if (late.getCount() == 0) {
+            s.append(unassessed == 0 ? "all on time" : "all assessed trips on time");
+        } else {
+            String min = TravelerPromptRenderer.latenessMinutes(late.getMin());
+            String max = TravelerPromptRenderer.latenessMinutes(late.getMax());
+            if (min.equals(max)) s.append("lateness ").append(min);
+            else s.append("range ").append(min).append(" to ").append(max);
+            s.append("; latest ").append(TravelerPromptRenderer.arrivalOutcome(facts.getLast()));
+        }
+        if (unassessed > 0) s.append("; ").append(unassessed).append(" without a punctuality result");
+        s.append(").\n");
     }
 
     static void validate(Context c) {
@@ -94,6 +128,8 @@ final class TravelerMemoryReflector {
                 || c.previousMemory().isBlank() != (c.previousMemoryDay() == null)
                 || c.previousMemoryDay() != null && (c.previousMemoryDay() < 0 || c.previousMemoryDay() >= c.day()))
             throw new IllegalArgumentException("Invalid post-simulation memory context");
+        if (c.plannedDepartureSeconds() != null && (!Double.isFinite(c.plannedDepartureSeconds()) || c.plannedDepartureSeconds() < 0))
+            throw new IllegalArgumentException("Invalid original planned departure");
         TravelerFactLedger.validate(c.ledger(), c.day());
         int last = -1;
         for (var e : c.recentExperiences()) {

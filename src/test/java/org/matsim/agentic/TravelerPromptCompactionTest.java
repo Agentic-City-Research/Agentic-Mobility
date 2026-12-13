@@ -150,7 +150,7 @@ class TravelerPromptCompactionTest {
         assertEquals(details, tableRows(descending, "VISIBLE ROUTE COST DETAILS"));
     }
 
-    @Test void compactV16TablesRoundMoneyHoistUniformColumnsAndPreserveAllActions() {
+    @Test void compactTablesRoundMoneyHoistUniformColumnsAndPreserveAllActions() {
         var info = new TravelerDecisionPolicy.Information("informed", true, true, 3600, List.of());
         var grid = new ArrayList<TravelerDecisionPolicy.DepartureOption>();
         for (double departure : List.of(22995.0, 23895.0, 24795.0, 25695.0, 26595.0, 27495.0)) {
@@ -167,38 +167,51 @@ class TravelerPromptCompactionTest {
             }
             grid.add(new TravelerDecisionPolicy.DepartureOption(departure, options));
         }
-        var exp = new TravelerMemory.Experience(19, "c0", 395.0, 24493.0, 0.0, false, 23203.0, 1290.0, 0.0, 23203.0, List.of());
+        var exp = new TravelerMemory.Experience(19, "c0", 8200.0, 35761.0, 3361.0, false, 25955.0, 9806.0, 0.0, 25955.0, List.of());
         var v15Schedule = new LinkedHashMap<String, Object>();
         v15Schedule.put(TravelerPromptRenderer.DESTINATION_OPENING, 28800.0);
         v15Schedule.put(TravelerPromptRenderer.SHARED_TOLL_OBSERVATIONS, true);
-        var v16Schedule = new LinkedHashMap<>(v15Schedule);
-        v16Schedule.put(TravelerPromptRenderer.COMPACT_TABLES, true);
+        var v17Schedule = new LinkedHashMap<>(v15Schedule);
+        v17Schedule.put(TravelerPromptRenderer.COMPACT_TABLES, true);
 
         var v15Ctx = new TravelerDecisionPolicy.Context(20, "p/0", "p", "home", "work", 26595.0, 32400.0,
                 Map.of("age", 35), v15Schedule, grid.get(4).routes(), List.of(exp), null, "My notes.", 19, info, grid);
-        var v16Ctx = new TravelerDecisionPolicy.Context(20, "p/0", "p", "home", "work", 26595.0, 32400.0,
-                Map.of("age", 35), v16Schedule, grid.get(4).routes(), List.of(exp), null, "My notes.", 19, info, grid);
+        var v17Ctx = new TravelerDecisionPolicy.Context(20, "p/0", "p", "home", "work", 26595.0, 32400.0,
+                Map.of("age", 35), v17Schedule, grid.get(4).routes(), List.of(exp), null, "My notes.", 19, info, grid);
 
         var renderer = new TravelerPromptRenderer();
         assertEquals(TravelerPromptRenderer.SHARED_TOLL_VERSION, TravelerPromptRenderer.version(v15Ctx));
-        assertEquals(TravelerPromptRenderer.COMPACT_TABLES_VERSION, TravelerPromptRenderer.version(v16Ctx));
+        assertEquals(TravelerPromptRenderer.READABLE_DEPARTURES_VERSION, TravelerPromptRenderer.version(v17Ctx));
         String v15Prompt = renderer.render(v15Ctx);
-        String v16Prompt = renderer.render(v16Ctx);
-        assertTrue(v16Prompt.length() < v15Prompt.length() * 0.78,
-                "Expected >=22% character compaction, got v16=" + v16Prompt.length() + " vs v15=" + v15Prompt.length());
-        assertTrue(v16Prompt.contains("Allowed departureSeconds: [22995.0,23895.0,24795.0,25695.0,26595.0,27495.0]."));
-        assertTrue(v16Prompt.contains("Departure shifts from planned (s): [-3600,-2700,-1800,-900,0,900]."));
-        assertTrue(v16Prompt.contains("[\"c0\",4683,1.87]"));
-        assertTrue(v16Prompt.contains("[22995,\"c0\","));
-        assertTrue(v16Prompt.contains("Estimated toll: 0 for all rows."));
-        assertTrue(v16Prompt.contains("Latest forecast day (all rows): 19."));
-        assertTrue(v16Prompt.contains("Navigation coverage (all rows): exact observed wait and all road segments."));
-        assertTrue(v16Prompt.contains("All recent experiences completed normally (unfinished=false, stuck=false)."));
-        var rows = tableRows(v16Prompt, "JOINT TIME AND ROUTE OPTIONS");
+        String v17Prompt = renderer.render(v17Ctx);
+        assertTrue(v17Prompt.length() < v15Prompt.length() * 0.85,
+                "Expected >=15% character compaction, got v17=" + v17Prompt.length() + " vs v15=" + v15Prompt.length());
+        assertTrue(v17Prompt.contains("Allowed departureSeconds: [22995.0,23895.0,24795.0,25695.0,26595.0,27495.0]."));
+        assertTrue(v17Prompt.contains("Departure shifts from planned (min): [-60,-45,-30,-15,0,15]."));
+        assertTrue(v17Prompt.contains("[\"c0\",4683,1.87]"));
+        assertTrue(v17Prompt.contains("[22995,\"06:23\",-60,\"c0\","));
+        assertTrue(v17Prompt.contains("Yesterday (day 19): route"));
+        assertTrue(v17Prompt.contains("arrived 09:56:01 (LATE +56m), door 163m"));
+        assertTrue(v17Prompt.contains("Estimated toll: 0 for all rows."));
+        assertTrue(v17Prompt.contains("Latest forecast day (all rows): 19."));
+        assertTrue(v17Prompt.contains("Navigation coverage (all rows): exact observed wait and all road segments."));
+        assertTrue(v17Prompt.contains("All recent experiences completed normally (unfinished=false, stuck=false)."));
+        var rows = tableRows(v17Prompt, "JOINT TIME AND ROUTE OPTIONS");
         assertEquals(24, rows.size());
-        assertEquals(9, rows.getFirst().size()); // departure_s,routeId,drive_s,entryWait_s,door_s,estCost,estWaitOpen_s,estLate_s,estArrival
-        assertEquals(1.87, rows.getFirst().get(5).asDouble(), 1e-9);
-        assertEquals(8, tableRows(v16Prompt, "YOUR MOST RECENT PERSONAL EXPERIENCES").getFirst().size());
+        assertEquals(11, rows.getFirst().size());
+        assertEquals(1.87, rows.getFirst().get(7).asDouble(), 1e-9);
+        int lateCol = JointChoiceTestSupport.tableColumnIndex(v17Prompt, "JOINT TIME AND ROUTE OPTIONS", "estLate_m");
+        assertEquals(0.0, rows.getFirst().get(lateCol).asDouble());
+        var lastAction = grid.getLast().routes().getLast();
+        var earlierDeadline = new TravelerDecisionPolicy.Context(20, "p/0", "p", "home", "work", 26595.0,
+                lastAction.expectedArrivalSeconds() - 900.0, Map.of(), v17Schedule, grid.get(4).routes(),
+                List.of(), null, "", null, info, grid);
+        var earlierDeadlineRows = tableRows(renderer.render(earlierDeadline), "JOINT TIME AND ROUTE OPTIONS");
+        assertEquals(15.0, earlierDeadlineRows.getLast().get(lateCol).asDouble());
+        var lastExperience = tableRows(v17Prompt, "YOUR MOST RECENT PERSONAL EXPERIENCES").getFirst();
+        assertEquals(10, lastExperience.size());
+        assertEquals("09:56:01", lastExperience.get(8).asText());
+        assertEquals("LATE +56m", lastExperience.get(9).asText());
 
         // Non-zero tiny toll & fallback navigation must stay visible and never round positive fee to 0.
         var pricedOpt = new TravelerDecisionPolicy.Option("c0", List.of("start", "end"), 100, 26700, 500, 1.004,
@@ -208,13 +221,13 @@ class TravelerPromptCompactionTest {
                 new TravelerDecisionPolicy.NavigationEta(0, 105, 100, "fallback", 0, 1));
         var pricedGrid = List.of(new TravelerDecisionPolicy.DepartureOption(26595.0, List.of(pricedOpt)));
         var pricedCtx = new TravelerDecisionPolicy.Context(20, "p/0", "p", "home", "work", 26595.0, null,
-                Map.of(), v16Schedule, List.of(pricedOpt), List.of(), null, "", null, info, pricedGrid);
+                Map.of(), v17Schedule, List.of(pricedOpt), List.of(), null, "", null, info, pricedGrid);
         String pricedPrompt = renderer.render(pricedCtx);
         assertTrue(pricedPrompt.contains("[\"c0\",500,1]"));
         var pricedRow = tableRows(pricedPrompt, "JOINT TIME AND ROUTE OPTIONS").getFirst();
-        assertEquals(0.004, pricedRow.get(5).asDouble(), 1e-9); // estToll preserved
-        assertEquals("f,f1", pricedRow.get(7).asText());       // navCov preserved
-        assertFalse(pricedPrompt.contains("\"estLate_s\""));   // null deadline column omitted from columns header
+        assertEquals(0.004, pricedRow.get(7).asDouble(), 1e-9); // estToll preserved
+        assertEquals("f,f1", pricedRow.get(9).asText());       // navCov preserved
+        assertFalse(pricedPrompt.contains("\"estLate_m\""));   // null deadline column omitted from columns header
 
         // Verify CLI opt-out flag switches version cleanly.
         var optOut = new AgenticMobilityRunner();
@@ -222,7 +235,7 @@ class TravelerPromptCompactionTest {
         assertEquals(TravelerPromptRenderer.SHARED_TOLL_VERSION, optOut.travelerPromptVersion());
         var defaultExp = new AgenticMobilityRunner();
         new picocli.CommandLine(defaultExp).parseArgs("--policy", "llm", "--llm-agents", "1");
-        assertEquals(TravelerPromptRenderer.COMPACT_TABLES_VERSION, defaultExp.travelerPromptVersion());
+        assertEquals(TravelerPromptRenderer.READABLE_DEPARTURES_VERSION, defaultExp.travelerPromptVersion());
     }
 
     @Test void hiddenPricesRemainNullAndExactLongTermKnowledgeDoesNotLeak() {

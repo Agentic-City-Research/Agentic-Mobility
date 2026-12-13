@@ -23,7 +23,21 @@ public interface TravelerDecisionPolicy {
         }
     }
     record NavigationEta(double entryWaitSeconds, double doorSeconds, double freeFlowDriveSeconds,
-                         String waitSource, int adjacentRoadSegments, int fallbackRoadSegments) {}
+                         String waitSource, int adjacentRoadSegments, int fallbackRoadSegments,
+                         @com.fasterxml.jackson.annotation.JsonInclude(com.fasterxml.jackson.annotation.JsonInclude.Include.NON_DEFAULT)
+                         double fifoAdjustmentSeconds) {
+        public NavigationEta(double entryWaitSeconds, double doorSeconds, double freeFlowDriveSeconds,
+                             String waitSource, int adjacentRoadSegments, int fallbackRoadSegments) {
+            this(entryWaitSeconds, doorSeconds, freeFlowDriveSeconds, waitSource, adjacentRoadSegments, fallbackRoadSegments, 0);
+        }
+
+        NavigationEta withFifoAdjustment(double seconds) {
+            return new NavigationEta(entryWaitSeconds, doorSeconds + seconds, freeFlowDriveSeconds,
+                    waitSource, adjacentRoadSegments, fallbackRoadSegments, seconds);
+        }
+
+        double rawDoorSeconds() { return doorSeconds - fifoAdjustmentSeconds; }
+    }
     record Option(String routeId, List<String> links, double expectedCarSeconds,
                   double expectedArrivalSeconds, double distanceMeters, Double estimatedMonetaryCost,
                   String estimateSource, int experiencedCount, int chosenCount,

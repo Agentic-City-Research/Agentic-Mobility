@@ -18,6 +18,14 @@ final class HistoricalNavigationEta implements BasicEventHandler {
     private record Sample(long count, double sum, int day) {
         Sample plus(Sample other) { return new Sample(count + other.count, sum + other.sum, Math.max(day, other.day)); }
     }
+    private record WeightedSample(long count, double weightedSeconds, double weight, int day) {
+        static final WeightedSample EMPTY = new WeightedSample(0, 0, 0, -1);
+        WeightedSample plus(WeightedSample other) {
+            return new WeightedSample(count + other.count, weightedSeconds + other.weightedSeconds,
+                    weight + other.weight, Math.max(day, other.day));
+        }
+        Value value(String source) { return new Value(weightedSeconds / weight, day, source); }
+    }
     private record Value(double seconds, int day, String source) {}
     private record Daily(Map<Key, Sample> travel, Map<Key, Sample> originWait) {}
     record Estimate(double driveSeconds, TravelerDecisionPolicy.NavigationEta detail, Integer latestObservedDay) {
@@ -27,14 +35,24 @@ final class HistoricalNavigationEta implements BasicEventHandler {
     private final Network network;
     private final int days, binSeconds, minSamples;
     private final double horizon;
+    private final double decay;
+    private final boolean equalDay;
     private final LinkTrafficMetrics linkEvents;
     private final Map<Id<Person>, CarDeparture> waiting = new HashMap<>();
     private final Map<Key, Sample> waitEvents = new HashMap<>();
     private final NavigableMap<Integer, Daily> completed = new TreeMap<>();
-    private Map<Key, Sample> travelProfile = Map.of(), waitProfile = Map.of();
+    private Map<Key, WeightedSample> travelProfile = Map.of(), waitProfile = Map.of();
     private int decisionDay = -1, eventDay = -1, lastCommitted = -1;
 
     HistoricalNavigationEta(Network network, double horizon, int days, int binSeconds, int minSamples) {
+        this(network, horizon, days, binSeconds, minSamples, 0.0, false);
+    }
+
+    HistoricalNavigationEta(Network network, double horizon, int days, int binSeconds, int minSamples, double decay, boolean equalDay) {
+        if (!Double.isFinite(decay) || decay < 0 || decay > 0.9)
+            throw new IllegalArgumentException("ETA decay must be in [0, 0.9]");
+        this.decay = decay;
+        this.equalDay = equalDay;
         this.network = network; this.horizon = horizon; this.days = days; this.binSeconds = binSeconds; this.minSamples = minSamples;
         linkEvents = new LinkTrafficMetrics(network, binSeconds);
     }
@@ -64,10 +82,11 @@ final class HistoricalNavigationEta implements BasicEventHandler {
     void freezeForDay(int day) {
         if (day <= decisionDay || day <= lastCommitted) throw new IllegalStateException("ETA freeze must precede today's observations");
         completed.headMap(day - days, false).clear();
-        var travel = new HashMap<Key, Sample>(); var wait = new HashMap<Key, Sample>();
+        var travel = new HashMap<Key, WeightedSample>();
+        var wait = new HashMap<Key, WeightedSample>();
         for (var previous : completed.values()) {
-            previous.travel().forEach((k,v) -> travel.merge(k,v,Sample::plus));
-            previous.originWait().forEach((k,v) -> wait.merge(k,v,Sample::plus));
+            previous.travel().forEach((k, v) -> travel.merge(k, weighted(v, day), WeightedSample::plus));
+            previous.originWait().forEach((k, v) -> wait.merge(k, weighted(v, day), WeightedSample::plus));
         }
         travelProfile = Map.copyOf(travel); waitProfile = Map.copyOf(wait); decisionDay = day;
     }
@@ -124,17 +143,24 @@ final class HistoricalNavigationEta implements BasicEventHandler {
 
     private int bin(double time) { return (int)(time / binSeconds); }
 
-    private Value lookup(Map<Key, Sample> profile, Id<Link> id, double time, double fallback) {
+    private WeightedSample weighted(Sample sample, int day) {
+        double weight = Math.pow(1.0 - decay, day - 1 - sample.day());
+        if (equalDay) return new WeightedSample(sample.count(), weight * (sample.sum() / sample.count()), weight, sample.day());
+        return new WeightedSample(sample.count(), weight * sample.sum(), weight * sample.count(), sample.day());
+    }
+
+    private Value lookup(Map<Key, WeightedSample> profile, Id<Link> id, double time, double fallback) {
         if (time < 0 || time >= horizon) return new Value(fallback, -1, "fallback");
         int b = bin(time);
         var exact = profile.get(new Key(id,b));
-        if (exact != null && exact.count() >= minSamples) return new Value(exact.sum() / exact.count(), exact.day(), "exact");
-        Sample pool = new Sample(0,0,-1);
-        for (int near = Math.max(0,b-1); near <= b+1 && (double)near * binSeconds < horizon; near++) {
-            var sample = profile.get(new Key(id,near));
+        if (exact != null && exact.count() >= minSamples) return exact.value("exact");
+        WeightedSample pool = WeightedSample.EMPTY;
+        // Match the calibrated estimator: sum the adjacent bins' already weighted observations.
+        for (int near = Math.max(0, b - 1); near <= b + 1 && (double) near * binSeconds < horizon; near++) {
+            var sample = profile.get(new Key(id, near));
             if (sample != null) pool = pool.plus(sample);
         }
-        if (pool.count() >= minSamples) return new Value(pool.sum() / pool.count(), pool.day(), "adjacent");
+        if (pool.count() >= minSamples) return pool.value("adjacent");
         return new Value(fallback, -1, "fallback");
     }
 }

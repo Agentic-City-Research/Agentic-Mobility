@@ -4,7 +4,7 @@ import java.util.*;
 
 /** A reflection worker returns notes only; the simulation thread commits them after a successful call. */
 final class ManagerMemory {
-    static final String VERSION = "morning-manager-memory-v4-grounded-daily-means";
+    static final String VERSION = "morning-manager-memory-v5-entry-queues";
     static final String SAME_AS_TODAY = "same_as_today";
     static final String SYSTEM = PromptTemplates.load("manager-reflection.txt");
     record Update(boolean accepted, String memory, String error, int calls, String contextHash) {}
