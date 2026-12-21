@@ -23,7 +23,7 @@ Part of [AgenticCity](https://github.com/Agentic-City-Research), **AgenticMobili
 
 > **What happens when thousands of AI travelers share the same road network and shift their departures?**
 
-Below is a Sioux Falls morning-peak (`06:00–09:30`) simulation replay on **Day 100** (Seed 4711, 10% sample) comparing **LLM Traveler agents (No Toll)** against **LLM Travelers + Grounded Pricing Manager (5 tolled links @ 1.0)**, with synchronized congestion load and cumulative AM link delay (`−10.9%`).
+Below is a Sioux Falls morning-peak (`06:00–09:30`) simulation replay on **Day 100** comparing **LLM Traveler agents (No Toll)** against **LLM Travelers + Grounded Pricing Manager (5 tolled links @ 1.0)**, with synchronized congestion load and cumulative AM link delay (`−10.9%`).
 
 <p align="center">
   <img src="docs/assets/figures/seed4711_day100_am_comparison.gif"
