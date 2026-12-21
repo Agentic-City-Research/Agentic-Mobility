@@ -10,4 +10,4 @@
 
 [Mechanisms, stability, and QSim replay](experiments/mechanism-and-replay.md) connects the homepage to the detailed diagnostics and identifies the source of each historical result.
 
-For each new run, record the Git commit, executable hash, effective configuration, and `morning/manifest.json`.
+For each new run, record the Git commit, executable hash, effective configuration, and `agentic/manifest.json`.

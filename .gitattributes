@@ -4,6 +4,4 @@ config/baselines/mnl-joint.example.json text eol=lf
 docs/experiments/archives/**/*.csv -text
 docs/experiments/archives/**/*.json -text
 docs/assets/**/*.svg -text
-scripts/**/*.sh text eol=lf
-scripts/**/*.slurm text eol=lf
-tests/*.sh text eol=lf
+.github/scripts/*.py text eol=lf

@@ -20,4 +20,18 @@ final class PromptTemplates {
             throw new UncheckedIOException("Could not read prompt template: " + path, error);
         }
     }
+
+    static String replaceRequired(String template, String placeholder, String value) {
+        if (!template.contains(placeholder)) {
+            throw new IllegalStateException("Missing prompt placeholder: " + placeholder);
+        }
+        return template.replace(placeholder, value);
+    }
+
+    static String requireNoPlaceholders(String rendered) {
+        if (rendered.contains("{{") || rendered.contains("}}")) {
+            throw new IllegalStateException("Unresolved prompt placeholder in rendered template");
+        }
+        return rendered;
+    }
 }

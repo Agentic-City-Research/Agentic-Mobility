@@ -154,7 +154,7 @@ class ManagerDailyMemoryTest {
         };
         var out=directory.resolve("timeout-run");
         assertEquals(0,new picocli.CommandLine(settings).execute("--config",fixture.writeScenario().toString(),"--output",out.toString(),
-                "--manager","--llm-agents","0","--days","2","--llm-stall-seconds","1","--max-requests","2"));
+                "--manager","--manager-reflection-interval","1","--llm-agents","0","--days","2","--llm-stall-seconds","1","--max-requests","2"));
         var updates=JsonlTestSupport.readLines(out.resolve("agentic/manager/manager-memory-updates.jsonl.gz")).stream().map(Json::readTree).toList();
         assertEquals(2,calls.get()); assertEquals(2,updates.size());
         assertEquals("retained_previous",updates.getFirst().get("memoryStatus").asText());
@@ -172,6 +172,31 @@ class ManagerDailyMemoryTest {
         assertEquals(35,PricingManager.minimumMemoryCalls(100,134));
         assertEquals(3,PricingManager.minimumCalls(100,134,7));
         assertEquals(0,PricingManager.minimumMemoryCalls(5,4));
+    }
+
+    @Test void wordCountTreatsNumericAndTimestampTokensAsSingleWordsAndRetryReportsExactCount() throws Exception {
+        assertEquals(13, PricingManager.wordCount(
+                "Delay fell from 1,234.56 to 987.40 during 07:00-09:00 at 07:15:00 on 18_4 door-to-door"));
+        assertEquals(1, PricingManager.wordCount("12.5min"));
+        assertEquals(1, PricingManager.wordCount("3/5"));
+        assertEquals(2, PricingManager.wordCount("end.Next"));
+        assertEquals(2, PricingManager.wordCount("12.Next"));
+
+        var seenUsers = new ArrayList<String>();
+        String overlong = "word ".repeat(PricingManager.MEMORY_MAX_WORDS + 1).trim();
+        try (var output = new OutputWriter(directory)) {
+            var manager = manager(output, (r, s, u) -> {
+                seenUsers.add(u);
+                return seenUsers.size() == 1
+                        ? response(Map.of("memory", overlong))
+                        : response(Map.of("memory", "Condensed summary for day zero."));
+            }, 5, 2);
+            observe(manager, 0, initial(), 10);
+            reflect(manager, 0, 0, initial());
+            assertEquals(2, seenUsers.size());
+            assertTrue(seenUsers.get(1).contains("Manager memory has 1001 words, exceeding the 1000-word limit; condense to 400-600 words"));
+            assertEquals("Condensed summary for day zero.", manager.context(1, 0, initial()).get("managerMemory"));
+        }
     }
 
     private PricingManager manager(OutputWriter output,LlmClient client,int budget,int attempts) {

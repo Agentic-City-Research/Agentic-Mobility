@@ -37,6 +37,8 @@ public final class AgenticMobilityRunner implements Callable<Integer> {
     @Option(names = "--fixed-toll-withdrawal-day", description = "Zero-based iteration when the fixed toll is removed before replanning and decisions") Integer fixedTollWithdrawalDay;
     FixedTollPolicy fixedTollPolicy;
     @Option(names = "--manager-update-interval", defaultValue = "30", description = "Simulation days between manager updates; policies persist until the next accepted update") int managerUpdateInterval = PricingManager.UPDATE_INTERVAL;
+    @Option(names = "--manager-variant", defaultValue = "grounded", description = "Manager decision protocol: grounded (default, C2) | exploratory (C3) | legacy (v5 C0)") String managerVariant = "grounded";
+    @Option(names = "--manager-reflection-interval", defaultValue = "10", description = "Manager memory reflection interval in days, aligned before scheduled policy updates (1=daily, 10=default, 30=per cycle)") int managerReflectionInterval = PricingManager.DEFAULT_REFLECTION_INTERVAL;
     @Option(names = "--manager-max-output-tokens", defaultValue = "8192", description = "Scheduled manager policy response limit") int managerMaxOutputTokens = 8192;
     @Option(names = "--manager-memory-max-output-tokens", defaultValue = "2048", description = "Daily manager reflection response limit; target 400-600 English words") int managerMemoryMaxOutputTokens = 2048;
     @Option(names = "--informed-share", defaultValue = "0.5", description = "Fixed informed share among information-scope persons, 0..1") double informedShare = .5;
@@ -95,12 +97,12 @@ public final class AgenticMobilityRunner implements Callable<Integer> {
     @Option(names = {"--history-days", "--history-window"}, description = "1..5 pre-choice factual days; default follows traveler reflection interval")
     void setHistoryDays(int days) { historyDays = days; historyDaysExplicit = true; }
     @Option(names = "--traveler-memory-variant", defaultValue = "original", description = "original, dedup-prompt, or ledger") String travelerMemoryVariant = "original";
-    @Option(names = "--traveler-reflection-interval", defaultValue = "5", description = "Traveler reflection interval: 1 or 5 simulation days") int travelerReflectionInterval = 5;
+    @Option(names = "--traveler-reflection-interval", defaultValue = "5", description = "Traveler reflection interval: 0 (disabled, recent facts only), 1, or 5 simulation days") int travelerReflectionInterval = 5;
     @Option(names = "--traveler-reflection-schedule", defaultValue = "staggered", description = "staggered or synchronous")
     String travelerReflectionSchedule = "staggered";
     @Mixin TravelerMemoryModelOptions memoryModelOptions = new TravelerMemoryModelOptions();
     @Option(names = "--parallel-role-reflection", defaultValue = "true", negatable = true, description = "Run manager and traveler reflections concurrently after public observations are fixed") boolean parallelRoleReflection = true;
-    @Option(names = "--memory-max-chars", defaultValue = "500", description = "Hard summary limit, 1..500 Unicode characters; prompt target 240") int memoryMaxChars = TravelerMemoryReflector.MAX_CHARACTERS;
+    @Option(names = "--memory-max-chars", defaultValue = "500", description = "Hard summary limit, 1..500 Unicode characters; prompt target up to 350") int memoryMaxChars = TravelerMemoryReflector.MAX_CHARACTERS;
     @Option(names = "--memory-max-output-tokens", defaultValue = "1024", description = "Reflection response limit; choice uses --max-output-tokens") int memoryMaxOutputTokens = 1024;
     @Option(names = "--personal-profiles", defaultValue = "legacy", description = "legacy: fixed synthetic legacy traits; input: input attributes only") String personalProfiles = "legacy";
     @Option(names = "--profile-seed", description = "Independent profile seed; defaults to population seed") Long profileSeed;
@@ -136,7 +138,7 @@ public final class AgenticMobilityRunner implements Callable<Integer> {
     static final String MODE = "hybrid";
 
     boolean fixesTimes() { return !nativeTimeMutation; }
-    boolean reflects() { return policyName.equals("llm"); }
+    boolean reflects() { return policyName.equals("llm") && travelerReflectionInterval > 0; }
     boolean jointTravelerContext() { return policyOverride == null; }
     boolean historicalEta() { return "llm".equals(policyName) && llmAgents != null && !llmAgents.matches("0+"); }
     String travelerPromptVersion() {
@@ -148,16 +150,19 @@ public final class AgenticMobilityRunner implements Callable<Integer> {
     }
 
     int firstReflectionOffset(String personId) {
+        if (travelerReflectionInterval <= 0) return -1;
         return travelerReflectionSchedule.equals("staggered")
                 ? Math.floorMod(personId.hashCode(), travelerReflectionInterval) : travelerReflectionInterval - 1;
     }
 
     boolean reflectsOnDay(String personId, int day, int firstDay) {
+        if (travelerReflectionInterval <= 0) return false;
         int elapsed = day - firstDay;
         return elapsed >= 0 && elapsed % travelerReflectionInterval == firstReflectionOffset(personId);
     }
 
     long scheduledTravelerReflections(TravelerCohort cohort, long days) {
+        if (!reflects()) return 0L;
         return cohort.members.values().stream().filter(m -> m.controlled)
                 .mapToLong(m -> {
                     int offset = firstReflectionOffset(m.person.getId().toString());
@@ -181,9 +186,9 @@ public final class AgenticMobilityRunner implements Callable<Integer> {
         validateOptions();
         llmConfig.timeoutSeconds = timeoutSeconds; llmConfig.llmStallSeconds = stallSeconds; llmConfig.maxRequests = maxRequests;
         if (managerEnabled) managerLlmConfig = managerModelOptions.resolve(llmConfig);
-        if (reflects() && pythonAgentUrl == null) {
+        if (policyName.equals("llm") && pythonAgentUrl == null) {
             TravelerModelOptions.applySamplingDefaults(llmConfig);
-            memoryModelConfig();
+            if (reflects()) memoryModelConfig();
         }
         Config config = ConfigUtils.loadConfig(configFile.toAbsolutePath().toString());
         if (seed != null) config.global().setRandomSeed(seed);
@@ -244,13 +249,13 @@ public final class AgenticMobilityRunner implements Callable<Integer> {
                 * totalDays + scheduledTravelerReflections(cohort, totalDays) : 0;
         long minimumTravelerCalls = minimumCalls;
         minimumCalls += managerEnabled ? PricingManager.minimumCalls(config.controller().getFirstIteration(), config.controller().getLastIteration(), managerUpdateInterval) : 0;
-        minimumCalls += managerEnabled ? PricingManager.minimumMemoryCalls(config.controller().getFirstIteration(), config.controller().getLastIteration()) : 0;
-        if (!validateOnly && minimumCalls > 0) {
+        minimumCalls += managerEnabled ? PricingManager.minimumMemoryCalls(config.controller().getFirstIteration(), config.controller().getLastIteration(), managerUpdateInterval, managerReflectionInterval) : 0;
+        if (!validateOnly) {
             if (minimumTravelerCalls > 0 && pythonAgentUrl == null && (llmConfig.apiKey == null || llmConfig.apiKey.isBlank()))
                 throw new IllegalArgumentException("Set AGENTIC_API_KEY for live LLM traveler calls");
             if (managerEnabled && (managerLlmConfig.apiKey == null || managerLlmConfig.apiKey.isBlank()))
-                throw new IllegalArgumentException("Set AGENTIC_MANAGER_API_KEY for live manager policy/daily-memory calls; AGENTIC_API_KEY is inherited only when sharing the traveler endpoint");
-            if (pythonAgentUrl == null && maxRequests > 0 && minimumCalls > maxRequests) throw new IllegalArgumentException("Minimum LLM calls " + minimumCalls
+                throw new IllegalArgumentException("Set AGENTIC_MANAGER_API_KEY for live manager policy/memory calls; AGENTIC_API_KEY is inherited only when sharing the traveler endpoint");
+            if (minimumCalls > 0 && pythonAgentUrl == null && maxRequests > 0 && minimumCalls > maxRequests) throw new IllegalArgumentException("Minimum LLM calls " + minimumCalls
                     + " exceed --max-requests " + maxRequests + "; explicitly choose a sufficient request budget");
         }
         parameterRunName = ExperimentOutputLayout.parameterName(this, config, controlled);
@@ -340,7 +345,7 @@ public final class AgenticMobilityRunner implements Callable<Integer> {
         if (etaWindowDays < 1 || etaWindowDays > 30
                 || etaBinSeconds < 60 || etaBinSeconds > 3600 || etaMinSamples < 1)
             throw new IllegalArgumentException("Invalid traveler ETA settings: window 1..30 days, bin 60..3600 seconds and positive minimum samples");
-        if (!historyDaysExplicit) historyDays = travelerReflectionInterval;
+        if (!historyDaysExplicit) historyDays = travelerReflectionInterval > 0 ? travelerReflectionInterval : TravelerPromptRenderer.RECENT_FACT_DAYS;
         if (!Set.of("equal-day", "flow-weighted").contains(etaWeighting)
                 || !Double.isFinite(etaDecay) || etaDecay < 0 || etaDecay > 0.9)
             throw new IllegalArgumentException("Invalid ETA weighting or decay");
@@ -368,6 +373,8 @@ public final class AgenticMobilityRunner implements Callable<Integer> {
         if (managerMaxOutputTokens < 1) throw new IllegalArgumentException("Invalid manager output limit");
         if (managerMemoryMaxOutputTokens < 1) throw new IllegalArgumentException("Invalid manager memory output limit");
         if (managerUpdateInterval < 1) throw new IllegalArgumentException("--manager-update-interval must be positive");
+        PricingManager.Variant.fromName(managerVariant);
+        if (managerReflectionInterval < 1) throw new IllegalArgumentException("--manager-reflection-interval must be positive");
         if (departureBeforeSeconds < 0 || departureAfterSeconds < 0 || departureStepSeconds < 1
                 || departureBeforeSeconds % departureStepSeconds != 0 || departureAfterSeconds % departureStepSeconds != 0
                 || (long)departureBeforeSeconds + departureAfterSeconds > 86400)
@@ -379,10 +386,11 @@ public final class AgenticMobilityRunner implements Callable<Integer> {
             throw new IllegalArgumentException("Invalid LLM concurrency, repair, timeout or request budget");
         if (managerReflectionTimeoutSeconds != null && managerReflectionTimeoutSeconds < 1)
             throw new IllegalArgumentException("--manager-reflection-timeout-seconds must be positive");
-        if (travelerReflectionInterval != 1 && travelerReflectionInterval != 5) throw new IllegalArgumentException("Traveler reflection interval must be 1 or 5");
-        if (travelerReflectionInterval != 1 && policyName.equals("llm") && pythonAgentUrl != null) throw new IllegalArgumentException("Five-day reflection requires Java LLM traveler");
+        if (travelerReflectionInterval != 0 && travelerReflectionInterval != 1 && travelerReflectionInterval != 5) throw new IllegalArgumentException("Traveler reflection interval must be 0, 1 or 5");
+        if (travelerReflectionInterval != 1 && policyName.equals("llm") && pythonAgentUrl != null) throw new IllegalArgumentException("Non-daily reflection requires Java LLM traveler");
         if (!Set.of("original", "dedup-prompt", "ledger").contains(travelerMemoryVariant)) throw new IllegalArgumentException("Invalid traveler memory variant");
         if (!travelerMemoryVariant.equals("original") && (pythonAgentUrl != null || !policyName.equals("llm"))) throw new IllegalArgumentException("Memory variants require Java LLM traveler");
+        if (travelerReflectionInterval == 0 && !travelerMemoryVariant.equals("original")) throw new IllegalArgumentException("Disabling traveler reflection requires --traveler-memory-variant original");
         if (memoryMaxChars < 1 || memoryMaxOutputTokens < 1)
             throw new IllegalArgumentException("Invalid self-written memory settings");
         if (memoryMaxChars > TravelerMemoryReflector.MAX_CHARACTERS)
@@ -489,14 +497,24 @@ public final class AgenticMobilityRunner implements Callable<Integer> {
                 "settingsSource", managerModelOptions.hasOverrides() ? "manager-overrides" : "traveler-defaults",
                 "separateEndpoint", managerModelOptions.separateEndpoint(llmConfig), "policyAndMemoryShareService", true));
         if (managerEnabled) {
-            var managerContext = new LinkedHashMap<String, Object>(Map.of("templateVersion", PricingManager.VERSION,
-                    "environmentVersion", ManagerEnvironment.VERSION, "feedbackVersion", ManagerFeedback.VERSION,
-                    "feedbackMode", PricingManager.FEEDBACK_MODE, "matchedNoPricingCounterfactualAvailable", false,
-                    "informationComponents", List.of("publicEnvironment", "roadCorridors", "currentTraffic", "entryQueueTraffic", "executionSchedule", "policyFeedback", "trackedChargingWindows", "pricingControls", "managerMemory", "previousDecision"),
-                    "environmentOutput", "agentic/manager/manager-public-environment.json",
-                    "evaluationOutput", "agentic/manager/manager-policy-evaluations.jsonl.gz",
-                    "decisionOutput", "agentic/manager/manager-decisions.jsonl.gz",
-                    "historySemantics", "Latest two executed policy-version effects plus pooled older days; all versions/windows archived. Structured decisions are interpretations, not measurements."));
+            var variant = PricingManager.Variant.fromName(managerVariant);
+            var infoComponents = new ArrayList<>(List.of("publicEnvironment", "roadCorridors", "currentTraffic", "entryQueueTraffic",
+                    "executionSchedule", "policyFeedback", "trackedChargingWindows", "pricingControls", "managerMemory", "previousDecision"));
+            if (variant.includesEpisodeSummary()) infoComponents.add("policyExperience");
+            var managerContext = new LinkedHashMap<String, Object>();
+            managerContext.put("templateVersion", variant.templateVersion());
+            managerContext.put("managerVariant", variant.cliName());
+            managerContext.put("environmentVersion", ManagerEnvironment.VERSION);
+            managerContext.put("feedbackVersion", ManagerFeedback.VERSION);
+            managerContext.put("feedbackMode", PricingManager.FEEDBACK_MODE);
+            managerContext.put("matchedNoPricingCounterfactualAvailable", false);
+            managerContext.put("informationComponents", List.copyOf(infoComponents));
+            managerContext.put("environmentOutput", "agentic/manager/manager-public-environment.json");
+            managerContext.put("evaluationOutput", "agentic/manager/manager-policy-evaluations.jsonl.gz");
+            managerContext.put("decisionOutput", "agentic/manager/manager-decisions.jsonl.gz");
+            managerContext.put("historySemantics", variant.includesEpisodeSummary()
+                    ? "Latest two executed policy-version effects plus distinct-policy episodeSummary (warmup Days 0-19 separated from post-warmup baseline and intra-episode progression); all versions/windows archived."
+                    : "Latest two executed policy-version effects plus pooled older days; all versions/windows archived. Structured decisions are interpretations, not measurements.");
             managerContext.put("inputProjectionVersion", ManagerCompactContext.VERSION);
             managerContext.put("sentContextOutput", "agentic/manager/manager-contexts.jsonl.gz");
             managerContext.put("fullContextOutput", "agentic/manager/manager-contexts-full.jsonl.gz");
@@ -507,16 +525,23 @@ public final class AgenticMobilityRunner implements Callable<Integer> {
                     "history", "Two recent actual versions; older days pooled once; retained pre-pricing and last two tracked phases",
                     "recentPricingEpisodes", 2));
             result.put("managerContext", managerContext);
-            result.put("managerOutputContract", Map.of("requiredFields", List.of("rules", "decision"),
+            result.put("managerVariant", variant.cliName());
+            result.put("managerReflectionInterval", managerReflectionInterval);
+            result.put("managerOutputContract", Map.of("requiredFields", variant.topKeyOrder(),
+                    "decisionFields", variant.decisionFields(),
+                    "decisionFieldMaxChars", variant.maxDecisionFieldChars(),
                     "memoryLimitUnit", "English words", "memoryMaximum", PricingManager.MEMORY_MAX_WORDS,
                     "maximumRules", ManagerPolicyRules.MAX_RULES,
                     "memoryTarget", Map.of("minimum", PricingManager.MEMORY_TARGET_MIN_WORDS,
                             "maximum", PricingManager.MEMORY_TARGET_MAX_WORDS,
                             "enforcedMinimum", false, "paddingRequired", false),
-                    "memoryRepair", "Independent daily reflection cannot change policy. Invalid/failed/timed-out calls retain previous memory; the next successful reflection includes missing days."));
+                    "memoryRepair", "Independent scheduled reflection cannot change policy. Invalid/failed/timed-out calls retain previous memory; the next successful reflection includes missing days."));
             var managerMemoryLifecycle = new LinkedHashMap<String, Object>();
             managerMemoryLifecycle.put("templateVersion", ManagerMemory.VERSION);
-            managerMemoryLifecycle.put("phase", "after_each_completed_simulation_day_including_free_days");
+            managerMemoryLifecycle.put("reflectionIntervalDays", managerReflectionInterval);
+            managerMemoryLifecycle.put("phase", managerReflectionInterval == 1
+                    ? "after_each_completed_simulation_day_including_free_days"
+                    : "scheduled_every_" + managerReflectionInterval + "_days_aligned_before_policy_updates");
             managerMemoryLifecycle.put("requiredFields", List.of("memory"));
             managerMemoryLifecycle.put("updatesPolicy", false);
             managerMemoryLifecycle.put("timeoutSeconds", managerReflectionTimeoutSeconds());
@@ -528,7 +553,7 @@ public final class AgenticMobilityRunner implements Callable<Integer> {
             result.put("managerMemoryLifecycle", managerMemoryLifecycle);
         }
         result.put("minimumManagerCalls", managerEnabled ? PricingManager.minimumCalls(config.controller().getFirstIteration(), config.controller().getLastIteration(), managerUpdateInterval) : 0);
-        result.put("minimumManagerMemoryCalls", managerEnabled ? PricingManager.minimumMemoryCalls(config.controller().getFirstIteration(), config.controller().getLastIteration()) : 0);
+        result.put("minimumManagerMemoryCalls", managerEnabled ? PricingManager.minimumMemoryCalls(config.controller().getFirstIteration(), config.controller().getLastIteration(), managerUpdateInterval, managerReflectionInterval) : 0);
         if(managerEnabled) result.put("managerRequestBudgetInterpretation","Reserve daily manager reflection plus scheduled policy updates and output/transport repairs; both share the global budget with traveler choices/reflection. Manager policy changes occur at scheduled reviews.");
         result.put("controlledPersons", cohort.controlledPersons.size());
         result.put("travelerInformation", Map.of("scope", informationScope, "requestedInformedShare", informedShare,
@@ -624,7 +649,9 @@ public final class AgenticMobilityRunner implements Callable<Integer> {
             result.put("travelerEta", eta);
         }
         result.put("travelerScheduleGuidance", travelerScheduleGuidance);
-        result.put("personalMemory", travelerMemoryVariant.equals("ledger") ? "LLM sees private factual ledger, recent facts, and self-written memory; own link/bin toll observations are separate" : "LLM prompts use self-written memory, recent experiences, and own latest link/bin toll observations, not cumulative route counts; no smoothing or habit weight");
+        result.put("personalMemory", !reflects() && policyName.equals("llm")
+                ? "Self-written long-term memory disabled; LLM prompts use recent factual experiences and own latest link/bin toll observations only"
+                : travelerMemoryVariant.equals("ledger") ? "LLM sees private factual ledger, recent facts, and self-written memory; own link/bin toll observations are separate" : "LLM prompts use self-written memory, recent experiences, and own latest link/bin toll observations, not cumulative route counts; no smoothing or habit weight");
         result.put("travelerMemoryVariant", travelerMemoryVariant);
         result.put("travelerReflectionInterval", travelerReflectionInterval);
         result.put("travelerReflectionSchedule", travelerReflectionSchedule);
@@ -632,20 +659,25 @@ public final class AgenticMobilityRunner implements Callable<Integer> {
         result.put("experimentProtocolVersion", "standard");
         result.put("memoryMode", "llm"); result.put("selfWrittenMemoryEnabled", reflects() && !cohort.controlledPersons.isEmpty());
         result.put("memoryMaxChars", memoryMaxChars); result.put("memoryTemplate", TravelerMemoryReflector.VERSION);
-        result.put("memoryTargetChars", TravelerMemoryReflector.TARGET_CHARACTERS);
+        result.put("memoryTargetChars", TravelerMemoryReflector.targetCharacters(memoryMaxChars));
         result.put("memoryScope", "Private per person and cohort trip; no cross-agent sharing");
-        result.put("memoryDistortionPolicy",travelerMemoryVariant.equals("ledger") ? "Model receives deterministic personal historical ledger and recent facts; program does not rewrite notes" : "Model retains and revises personal notes using old summary and visible recent facts; program does not rewrite notes or retrieve older facts");
+        result.put("memoryDistortionPolicy", !reflects() && policyName.equals("llm")
+                ? "Self-written long-term memory disabled; recent factual experiences only"
+                : travelerMemoryVariant.equals("ledger") ? "Model receives deterministic personal historical ledger and recent facts; program does not rewrite notes" : "Model retains and revises personal notes using old summary and visible recent facts; program does not rewrite notes or retrieve older facts");
         result.put("travelerOutputAttempts",Map.of("maximumTotalAttempts",repairAttempts,"maximumRetries",repairAttempts-1,
                 "truncationHandling","Reject without salvaging JSON, truncating memory or inventing actions","lateArrivalIsOutputError",false));
         result.put("memoryRecoveryEnabled", false);
-        result.put("memoryUpdateTiming", travelerReflectionInterval == 1 ? "After actual QSim outcomes are recorded, before iteration completion; next day only" : "After each traveler’s scheduled day; committed before next iteration, previous summary retained on other days");
-        result.put("memoryReflectionInputs", List.of("previous self-written summary", "recent actual experiences including today",
+        result.put("memoryUpdateTiming", travelerReflectionInterval == 0 ? "Disabled (no self-written long-term memory reflection)"
+                : travelerReflectionInterval == 1 ? "After actual QSim outcomes are recorded, before iteration completion; next day only"
+                : "After each traveler’s scheduled day; committed before next iteration, previous summary retained on other days");
+        result.put("memoryReflectionInputs", travelerReflectionInterval == 0 ? List.of() : List.of("previous self-written summary", "recent actual experiences including today",
                 "personal attributes", "fixed profile", "original planned departure", "arrival deadline", "available route identifiers"));
         result.put("memoryReflectionExperienceLimit", travelerReflectionInterval);
         result.put("cumulativeRouteCountsSuppliedToLlm", travelerMemoryVariant.equals("ledger"));
         result.put("memoryFailurePolicy", "Fail experiment after bounded repairs/retries; no silent reuse of stale summary");
         result.put("llmCallsPerControlledTripDay", policyName.equals("llm") ? (travelerReflectionInterval == 1 ? 2 : 1) : 0);
-        result.put("travelerCallSchedule", travelerReflectionInterval == 1 ? "choice and reflection daily" : "choice daily; each traveler reflects every five days");
+        result.put("travelerCallSchedule", travelerReflectionInterval == 0 ? "choice daily; self-written reflection disabled"
+                : travelerReflectionInterval == 1 ? "choice and reflection daily" : "choice daily; each traveler reflects every five days");
         result.put("personalProfiles", Map.of("mode", personalProfiles, "source", personalProfiles.equals("input") ? "input attributes only"
                         : profileFile == null ? "seeded synthetic legacy categories" : "imported fixed profiles",
                 "seed", profileSeed == null ? populationSeed : profileSeed,

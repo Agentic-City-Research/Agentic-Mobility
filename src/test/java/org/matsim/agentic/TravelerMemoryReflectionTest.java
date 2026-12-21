@@ -36,7 +36,12 @@ class TravelerMemoryReflectionTest {
         var renderer = new TravelerPromptRenderer(); String text = renderer.render(c);
         assertTrue(text.contains("important day-zero event")); assertTrue(text.contains("Last updated after simulation day 2"));
         assertTrue(text.contains("FIXED SYNTHETIC PROFILE")); assertTrue(text.contains("CONSERVATIVE"));
-        assertTrue(text.contains("Required arrival by: 09:00:00")); assertTrue(text.contains("any arrival after it is still late"));
+        assertTrue(text.contains("Required arrival by: 09:00:00"));
+        assertTrue(text.contains("may weigh minor lateness against long travel times or very early departures"));
+        var early = new StringBuilder();
+        TravelerPromptRenderer.appendPersonalInformation(early, Map.of(),
+                new TravelerProfile(TravelerProfile.Income.MEDIUM, TravelerProfile.DecisionStyle.AGGRESSIVE, TravelerProfile.WorkTimeliness.EARLY_ARRIVAL), "work");
+        assertTrue(early.toString().contains("arriving earlier than needed before opening does not offer additional benefit"));
         assertFalse(text.contains("secret-person")); assertFalse(text.contains("secret-link"));
         assertEquals(c.memorySummary(), TravelerPromptRenderer.order(c, "reverse", 4711).memorySummary());
         assertEquals(c.profile(), TravelerPromptRenderer.order(c, "shuffle", 4711).profile());
@@ -90,7 +95,7 @@ class TravelerMemoryReflectionTest {
         assertTrue(prompt.contains("important event from day zero"));
         assertTrue(prompt.contains("Age: 35")); assertTrue(prompt.contains("FIXED SYNTHETIC PROFILE"));
         assertTrue(prompt.contains("Required arrival by: 09:00:00"));
-        assertTrue(prompt.contains("Recent 3-day punctuality: 0/3 late (all on time)."));
+        assertTrue(prompt.contains("Recent 3-day summary (3/3 completed): on-time 3/3; mean car 1.8m; mean arrival margin +118.2m."));
         assertTrue(prompt.contains("AVAILABLE ROUTE IDENTIFIERS FOR THIS TRIP: [\"c0\",\"c1\"]"));
         var records = JointChoiceTestSupport.tableRows(prompt,"RECENT ACTUAL EXPERIENCES");
         assertEquals(3,records.size()); assertEquals(5,records.getFirst().get(0).asInt());
@@ -123,23 +128,70 @@ class TravelerMemoryReflectionTest {
         var context = new TravelerMemoryReflector.Context(4, "p/0", "p", "work", 32400.0, Map.of(), null,
                 "", null, facts, List.of("c0"));
         String prompt = TravelerMemoryReflector.render(context);
-        assertTrue(prompt.contains("Recent 5-day punctuality: 3/4 late (range +<1m to +64m; latest arrived 09:56:01 (LATE +56m); 1 without a punctuality result)."));
+        assertTrue(prompt.contains("Recent 5-day summary (4/5 completed): on-time 1/4 (3 late, range +<1m to +64m; latest arrived 09:56:01 (LATE +56m)) (1 without a punctuality result); mean car 1.7m; mean arrival margin -25.6m."));
         var title = "RECENT ACTUAL EXPERIENCES";
         var rows = JointChoiceTestSupport.tableRows(prompt, title);
+        int waitCol = JointChoiceTestSupport.tableColumnIndex(prompt, title, "entryWait_m");
+        int inNetCol = JointChoiceTestSupport.tableColumnIndex(prompt, title, "inNetwork_m");
         int arrival = JointChoiceTestSupport.tableColumnIndex(prompt, title, "arrClock");
-        int punctuality = JointChoiceTestSupport.tableColumnIndex(prompt, title, "punctuality");
+        int margin = JointChoiceTestSupport.tableColumnIndex(prompt, title, "margin_m");
+        assertTrue(rows.getFirst().get(waitCol).isNull());
+        assertTrue(rows.getFirst().get(inNetCol).isNull());
         assertEquals("09:00:30", rows.getFirst().get(arrival).asText());
-        assertEquals("LATE +<1m", rows.getFirst().get(punctuality).asText());
+        assertEquals(-0.5, rows.getFirst().get(margin).asDouble(), 1e-9);
         assertTrue(rows.get(2).get(arrival).isNull());
-        assertTrue(rows.get(2).get(punctuality).isNull());
+        assertTrue(rows.get(2).get(margin).isNull());
         assertEquals("08:42:00", rows.get(3).get(arrival).asText());
-        assertEquals("ON_TIME", rows.get(3).get(punctuality).asText());
+        assertEquals(18.0, rows.get(3).get(margin).asDouble(), 1e-9);
 
         var noDeadline = new TravelerMemoryReflector.Context(0, "p/0", "p", "secondary", null, Map.of(), null,
                 "", null, List.of(new TravelerMemory.Experience(0, "c0", 100, 31320.0, null)), List.of("c0"));
         String noDeadlinePrompt = TravelerMemoryReflector.render(noDeadline);
-        assertTrue(noDeadlinePrompt.contains("Recent 1-day punctuality: unavailable (no arrival deadline)."));
-        assertTrue(JointChoiceTestSupport.tableRows(noDeadlinePrompt, title).getFirst().get(punctuality).isNull());
+        assertTrue(noDeadlinePrompt.contains("Recent 1-day summary (1/1 completed): punctuality unavailable (no arrival deadline); mean car 1.7m."));
+        assertTrue(JointChoiceTestSupport.tableRows(noDeadlinePrompt, title).getFirst().get(
+                JointChoiceTestSupport.tableColumnIndex(noDeadlinePrompt, title, "margin_m")).isNull());
+
+        var routeAttrs = List.of(new TravelerMemoryReflector.RouteAttribute("c0", 1825.0, 132.0, 0.73));
+        var fullMetrics = new TravelerMemoryReflector.Context(1, "p/0", "p", "work", 32400.0, Map.of(), null,
+                "", null,
+                List.of(new TravelerMemory.Experience(0, "c0", 5400.0, 31500.0, 0.0, false, 24000.0, 6300.0, 0.0, 24000.0, List.of(), 3600.0),
+                        new TravelerMemory.Experience(1, "c0", 4800.0, 31200.0, 0.0, false, 24000.0, 5700.0, 2.0, 24000.0, List.of(), 3000.0)),
+                List.of("c0"), "informed", List.of(), null, 27600.0, routeAttrs);
+        String fullPrompt = TravelerMemoryReflector.render(fullMetrics);
+        assertTrue(fullPrompt.contains("ROUTE ATTRIBUTES\ncolumns=[routeId,distance_m,freeFlowRoad_m,baseDistanceCost]\n[\"c0\",1825,2.2,0.73]"));
+        assertTrue(fullPrompt.contains("Recent 2-day summary (2/2 completed): on-time 2/2; mean departure shift -60m; mean door 100m (range 95m to 105m); mean entry wait 55m; mean in-network 30m; mean arrival margin +17.5m; mean congestion toll 1."));
+        var fullRows = JointChoiceTestSupport.tableRows(fullPrompt, title);
+        assertEquals(60.0, fullRows.getFirst().get(JointChoiceTestSupport.tableColumnIndex(fullPrompt, title, "entryWait_m")).asDouble(), 1e-9);
+        assertEquals(30.0, fullRows.getFirst().get(JointChoiceTestSupport.tableColumnIndex(fullPrompt, title, "inNetwork_m")).asDouble(), 1e-9);
+        assertEquals(15.0, fullRows.getFirst().get(JointChoiceTestSupport.tableColumnIndex(fullPrompt, title, "margin_m")).asDouble(), 1e-9);
+    }
+
+    @Test void experienceInNetworkSecondsValidatesStrictlyAndPersistsThroughMemory() {
+        var valid = new TravelerMemory.Experience(0, "c0", 5929.0, 32357.0, 0.0, false, 26073.0, 6284.0, 0.0, 26073.0, List.of(), 4519.0);
+        assertEquals(1410.0, valid.inNetworkSeconds(), 1e-9);
+        var tinyFloatTol = new TravelerMemory.Experience(1, "c0", 100.0, 26100.0, 0.0, false, 26000.0, 120.0, 0.0, 26000.0, List.of(), 100.0 + 5e-7);
+        assertEquals(0.0, tinyFloatTol.inNetworkSeconds(), 1e-9);
+        var missingWait = new TravelerMemory.Experience(2, "c0", 100.0, 26100.0, 0.0);
+        assertNull(missingWait.inNetworkSeconds());
+        var inconsistent = new TravelerMemory.Experience(3, "c0", 1200.0, 27200.0, 0.0, false, 26000.0, 1260.0, 0.0, 26000.0, List.of(), 1500.0);
+        assertThrows(IllegalStateException.class, inconsistent::inNetworkSeconds);
+        var negativeWait = new TravelerMemory.Experience(4, "c0", 1200.0, 27200.0, 0.0, false, 26000.0, 1260.0, 0.0, 26000.0, List.of(), -1.0);
+        assertThrows(IllegalStateException.class, negativeWait::inNetworkSeconds);
+
+        var mem = new TravelerMemory(5);
+        mem.chose("c0");
+        mem.observe(valid);
+        assertEquals(4519.0, mem.all().getFirst().preTrafficWaitSeconds(), 1e-9);
+        assertEquals(1410.0, mem.all().getFirst().inNetworkSeconds(), 1e-9);
+        assertThrows(IllegalStateException.class, () -> mem.observe(inconsistent));
+        assertThrows(IllegalArgumentException.class, () -> mem.observe(negativeWait));
+
+        // Tiny lateness (2s past deadline) must remain strictly negative margin, never 0.
+        var tinyLate = new TravelerMemory.Experience(5, "c0", 100.0, 32402.0, 2.0, false, 32300.0, 102.0, 0.0, 32300.0, List.of(), 10.0);
+        assertEquals(-0.1, TravelerPromptRenderer.arrivalMarginMinutes(tinyLate, 32400.0).doubleValue(), 1e-9);
+        assertEquals("-0.1m", TravelerPromptRenderer.signedMinutes(-2.0));
+        assertEquals("+0.7m", TravelerPromptRenderer.signedMinutes(43.0));
+        assertNull(TravelerPromptRenderer.arrivalMarginMinutes(tinyLate, null));
     }
 
     @Test void summaryValidationRejectsFutureResultsAndBadJsonWithoutChangingState() throws Exception {
@@ -168,10 +220,10 @@ class TravelerMemoryReflectionTest {
         try (var writer = new OutputWriter(directory.resolve("length-limits"))) {
             String withinLimit = "😀".repeat(500);
             var updater = new TravelerMemoryReflector((r,s,u) -> {
-                assertTrue(s.contains("240 characters")); assertTrue(s.contains("Keep memory within 500 Unicode characters"));
+                assertTrue(s.contains("350 Unicode characters")); assertTrue(s.contains("Keep memory within 500 Unicode characters"));
                 return new LlmResponse(Json.write(Map.of("memory", withinLimit)), 0,0,0,0);
             }, writer, 1, 500, Map.of(), new LlmRequestBudget(5));
-            assertEquals(withinLimit, updater.update(summaryContext(0, memory)).memory(), "240 is a target, not an acceptance cutoff");
+            assertEquals(withinLimit, updater.update(summaryContext(0, memory)).memory(), "350 is a target, not an acceptance cutoff");
             var tooLong = new TravelerMemoryReflector((r,s,u) -> new LlmResponse(Json.write(Map.of("memory", "😀".repeat(501))), 0,0,0,0),
                     writer, 1, 500, Map.of(), new LlmRequestBudget(5));
             assertThrows(LlmException.class, () -> tooLong.update(summaryContext(0, memory)));
@@ -337,7 +389,7 @@ class TravelerMemoryReflectionTest {
         assertEquals(1, manifest.get("memoryReflectionExperienceLimit").asInt());
         assertFalse(manifest.get("cumulativeRouteCountsSuppliedToLlm").asBoolean());
         assertEquals(7, manifest.get("memoryReflectionInputs").size());
-        assertEquals(240, manifest.get("memoryTargetChars").asInt());
+        assertEquals(350, manifest.get("memoryTargetChars").asInt());
         assertEquals(500, manifest.get("memoryMaxChars").asInt());
         assertFalse(manifest.get("memoryRecoveryEnabled").asBoolean());
         assertTrue(Json.readTree(Files.readString(out.resolve("agentic/status.json"))).get("complete").asBoolean());

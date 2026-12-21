@@ -29,7 +29,7 @@ The repository identifies its distributed files by SHA-256. These hashes establi
 | [`Siouxfalls_population_200pct.xml.gz`](../../scenarios/Sioux%20Falls%202014/Siouxfalls_population_200pct.xml.gz) | Published doubled-demand population and the default input of the distributed configuration. |
 | [`Siouxfalls_config.xml.orig`](../../scenarios/Sioux%20Falls%202014/Siouxfalls_config.xml.orig) | Historical configuration reference; use the current public configuration for the current interface. |
 
-The [scenario inventory](../../scenarios/README.md) explains the spelling of `Sioux Falls 2014` and why both populations are included. The [fixed-toll policies](../../scenarios/SiouxFalls-public/fixed-tolls/README.md) and [replay model settings](../../config/replay-models.example.json) belong to this project's experiments.
+The [scenario inventory](../../scenarios/README.md) explains the spelling of `Sioux Falls 2014` and why both populations are included. The fixed-toll JSON files in [`scenarios/SiouxFalls-public/`](../../scenarios/SiouxFalls-public/) and [replay model settings](../../config/replay-models.example.json) belong to this project's experiments.
 
 ### Input inventory
 

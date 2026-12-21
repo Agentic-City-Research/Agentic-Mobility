@@ -218,11 +218,11 @@ Cancelled reflection workers cannot commit late results. HTTP transport retries 
 
 | Component | Reference |
 | :--- | :--- |
-| Entry point and effective settings | [`MorningExperiment`](../../src/main/java/org/matsim/agentic/MorningExperiment.java) |
-| Fixed cohort and legal actions | [`MorningCohort`](../../src/main/java/org/matsim/agentic/MorningCohort.java), [`MatsimOdCandidates`](../../src/main/java/org/matsim/agentic/MatsimOdCandidates.java), [`MorningDepartureOptions`](../../src/main/java/org/matsim/agentic/MorningDepartureOptions.java) |
-| Information access and prompt construction | [`MorningTravelerInformation`](../../src/main/java/org/matsim/agentic/MorningTravelerInformation.java), [`MorningPromptRenderer`](../../src/main/java/org/matsim/agentic/MorningPromptRenderer.java) |
-| Traveler output and reflection | [`MorningLlmPolicy`](../../src/main/java/org/matsim/agentic/MorningLlmPolicy.java), [`MorningMemoryUpdater`](../../src/main/java/org/matsim/agentic/MorningMemoryUpdater.java), [Traveler navigation and memory](traveler-navigation-and-memory.md) |
-| Lifecycle and observations | [`MorningLoop`](../../src/main/java/org/matsim/agentic/MorningLoop.java), [`MorningObservations`](../../src/main/java/org/matsim/agentic/MorningObservations.java) |
-| Policy, manager memory, and execution | [`MorningManager`](../../src/main/java/org/matsim/agentic/MorningManager.java), [`MorningManagerMemory`](../../src/main/java/org/matsim/agentic/MorningManagerMemory.java), [`MorningTollSystem`](../../src/main/java/org/matsim/agentic/MorningTollSystem.java) |
+| Entry point and effective settings | [`AgenticMobilityRunner`](../../src/main/java/org/matsim/agentic/AgenticMobilityRunner.java) (alias [`MorningExperiment`](../../src/main/java/org/matsim/agentic/MorningExperiment.java)) |
+| Fixed cohort and legal actions | [`TravelerCohort`](../../src/main/java/org/matsim/agentic/TravelerCohort.java), [`MatsimOdCandidates`](../../src/main/java/org/matsim/agentic/MatsimOdCandidates.java), [`DepartureChoiceSet`](../../src/main/java/org/matsim/agentic/DepartureChoiceSet.java) |
+| Information access and prompt construction | [`TravelerInformationState`](../../src/main/java/org/matsim/agentic/TravelerInformationState.java), [`TravelerPromptRenderer`](../../src/main/java/org/matsim/agentic/TravelerPromptRenderer.java) |
+| Traveler output and reflection | [`LlmTravelerPolicy`](../../src/main/java/org/matsim/agentic/LlmTravelerPolicy.java), [`TravelerMemoryReflector`](../../src/main/java/org/matsim/agentic/TravelerMemoryReflector.java), [Traveler navigation and memory](traveler-navigation-and-memory.md) |
+| Lifecycle and observations | [`DailySimulationLoop`](../../src/main/java/org/matsim/agentic/DailySimulationLoop.java), [`TrafficObservations`](../../src/main/java/org/matsim/agentic/TrafficObservations.java) |
+| Policy, manager memory, and execution | [`PricingManager`](../../src/main/java/org/matsim/agentic/PricingManager.java), [`ManagerMemory`](../../src/main/java/org/matsim/agentic/ManagerMemory.java), [`TollSystem`](../../src/main/java/org/matsim/agentic/TollSystem.java) |
 
 Current protocol identifiers are `morning-information-v15-shared-toll-observations`, `morning-reflection-v10-period-window`, `morning-output-v3-strict-json-audit`, `morning-pricing-v11-full-day-car`, and `morning-manager-memory-v3-shared-today`. The optional review is `morning-semantic-review-v1-single`. Manifest schema is 23. Preserve the identifiers recorded by the actual run when working across revisions.

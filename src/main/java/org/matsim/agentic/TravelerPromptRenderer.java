@@ -12,12 +12,13 @@ public final class TravelerPromptRenderer {
     public static final String NAVIGATION_VERSION = "morning-information-v13-historical-navigation";
     public static final String SCHEDULE_VERSION = "morning-information-v14-schedule-consequences";
     public static final String SHARED_TOLL_VERSION = "morning-information-v15-shared-toll-observations";
-    public static final String READABLE_DEPARTURES_VERSION = "morning-information-v18-readable-punctuality";
+    public static final String READABLE_DEPARTURES_VERSION = "morning-information-v20-experience-transparency";
     static final String SCHEDULE_GUIDANCE = "scheduleGuidance";
     private static final String FRICTION = PromptTemplates.load("traveler-schedule-friction.txt");
     static final String DESTINATION_OPENING = "destinationOpeningSeconds";
     static final String SHARED_TOLL_OBSERVATIONS = "sharedTollObservations";
     static final String COMPACT_TABLES = "compactTables";
+    static final String SELF_WRITTEN_MEMORY_DISABLED = "selfWrittenMemoryDisabled";
     static final Set<String> DEPARTURE_ORDERS = Set.of("ascending", "descending", "shuffle");
     private final String departureOrder;
     private final long departureOrderSeed;
@@ -31,23 +32,76 @@ public final class TravelerPromptRenderer {
     }
     static final int RECENT_FACT_DAYS = 5;
     static final String FACT_RULES = PromptTemplates.load("traveler-fact-rules.txt");
-    public static final String SYSTEM = FACT_RULES + PromptTemplates.load("traveler-decision.txt");
+    private static final String DECISION_TEMPLATE = PromptTemplates.load("traveler-decision.txt");
+    public static final String SYSTEM = renderDecisionTemplate(false, false, false, false, false);
 
-    public String system(int reasonLimit) {
-        return SYSTEM + "Write reason as one short sentence, at most " + reasonLimit
+    private static String renderDecisionTemplate(boolean joint, boolean navigation, boolean scheduleConsequences,
+                                                 boolean friction, boolean compactTables) {
+        String decisionRole = joint
+                ? "choosing a departure time and route for your own trip"
+                : "choosing a route for your own trip";
+        String actionScope = joint
+                ? "Choose a listed departure time and a listed route together."
+                : "Only the route can be changed.";
+        String scheduleScope;
+        if (scheduleConsequences) {
+            scheduleScope = joint
+                    ? "Compare each departure with the initial schedule. An earlier option schedules the preceding activity to end earlier; a later option schedules it to end later. Your choice concerns this trip, with its given origin, destination and mode. Actual departure can be delayed by preceding activities or traffic."
+                    : "The departure option, origin, destination and travel mode are given for this trip.";
+        } else {
+            scheduleScope = joint
+                    ? "Departure options are anchored to the original plan. Origin, destination, mode and other planned activity end times remain fixed. Actual departure can be delayed by preceding activities or traffic."
+                    : "Departure time, origin, destination, travel mode and other activities are fixed.";
+        }
+        String predictionRule = navigation
+                ? "Navigation uses only completed past days. Door-to-door duration includes access/egress and estimated waiting to enter traffic. Driving duration excludes those components."
+                : "Predicted arrival includes access/egress; driving duration does not. Predictions can miss delays such as waiting to enter traffic.";
+        String tollRule = navigation
+                ? "Estimated tolls use separate free-flow road-entry clocks; actual charges use executed entries."
+                : "Estimated tolls use predicted road-entry times; actual charges use executed entries.";
+        var extraRules = new StringBuilder();
+        if (scheduleConsequences) {
+            extraRules.append("If the destination opens after your estimated arrival, the activity may only start at or after opening. Describe estimates as predictions when explaining your choice.\n");
+            if (joint && friction) {
+                extraRules.append(FRICTION).append('\n');
+            }
+            if (compactTables) {
+                extraRules.append("Use the exact numeric departure_s in your answer. depClock is HH:MM, shift_m is minutes from the original plan, and other _m columns are durations in minutes. Displayed monetary values are rounded to 2 decimals and distances to integer metres; uniform table columns are hoisted into section headers.\n");
+            }
+        }
+        String jsonFields = joint
+                ? "only routeId, departureSeconds and reason"
+                : "only routeId and reason";
+        String jsonExample = joint
+                ? "{\"routeId\":\"<listed route>\",\"departureSeconds\":<listed numeric seconds>,\"reason\":\"<brief explanation>\"}"
+                : "{\"routeId\":\"<one listed route identifier>\",\"reason\":\"<brief explanation>\"}";
+        String rendered = DECISION_TEMPLATE;
+        rendered = PromptTemplates.replaceRequired(rendered, "{{decisionRole}}", decisionRole);
+        rendered = PromptTemplates.replaceRequired(rendered, "{{actionScope}}", actionScope);
+        rendered = PromptTemplates.replaceRequired(rendered, "{{scheduleScope}}", scheduleScope);
+        rendered = PromptTemplates.replaceRequired(rendered, "{{predictionRule}}", predictionRule);
+        rendered = PromptTemplates.replaceRequired(rendered, "{{tollRule}}", tollRule);
+        rendered = PromptTemplates.replaceRequired(rendered, "{{extraRules}}", extraRules.toString());
+        rendered = PromptTemplates.replaceRequired(rendered, "{{jsonFields}}", jsonFields);
+        rendered = PromptTemplates.replaceRequired(rendered, "{{jsonExample}}", jsonExample);
+        return FACT_RULES + PromptTemplates.requireNoPlaceholders(rendered);
+    }
+
+    private static String renderDecisionSystem(int reasonLimit, boolean joint, boolean navigation,
+                                               boolean scheduleConsequences, boolean friction, boolean compactTables) {
+        return renderDecisionTemplate(joint, navigation, scheduleConsequences, friction, compactTables)
+                + "Explain the main reason for your choice in one complete sentence. Aim for at most "
+                + Math.min(100, reasonLimit) + " Unicode characters. The hard limit is " + reasonLimit
                 + " Unicode characters, including spaces and punctuation. No reasoning transcript, repeated comparisons or extra fields.\n"
                 + "Return one complete JSON object. No Markdown, text outside JSON, or unnecessary formatting whitespace.\n";
     }
 
+    public String system(int reasonLimit) {
+        return renderDecisionSystem(reasonLimit, false, false, false, false, false);
+    }
+
     public String system(int reasonLimit, boolean joint) {
-        if (!joint) return system(reasonLimit);
-        return system(reasonLimit)
-                .replace("Only the route can be changed.", "Choose a listed departure time and a listed route together.")
-                .replace("Departure time, origin, destination, travel mode and other activities are fixed.",
-                        "Departure options are anchored to the original plan. Origin, destination, mode and other planned activity end times remain fixed. Actual departure can be delayed by preceding activities or traffic.")
-                .replace("only routeId and reason", "only routeId, departureSeconds and reason")
-                .replace("{\"routeId\":\"<one listed route identifier>\",\"reason\":\"<brief explanation>\"}",
-                        "{\"routeId\":\"<listed route>\",\"departureSeconds\":<listed numeric seconds>,\"reason\":\"<brief explanation>\"}");
+        return renderDecisionSystem(reasonLimit, joint, false, false, false, false);
     }
 
     static boolean navigationVisible(TravelerDecisionPolicy.Context c) {
@@ -73,25 +127,16 @@ public final class TravelerPromptRenderer {
         return sharedTollObservations(c) && Boolean.TRUE.equals(c.schedule().get(COMPACT_TABLES));
     }
 
+    private static boolean selfWrittenMemoryDisabled(TravelerDecisionPolicy.Context c) {
+        return Boolean.TRUE.equals(c.schedule().get(SELF_WRITTEN_MEMORY_DISABLED));
+    }
+
     String system(int reasonLimit, TravelerDecisionPolicy.Context c) {
-        var prompt = system(reasonLimit, !c.departureOptions().isEmpty());
-        if (!navigationVisible(c)) return prompt;
-        prompt = prompt.replace("Predicted arrival includes access/egress; driving duration does not. Predictions can miss delays such as waiting to enter traffic.",
-                "Navigation uses only completed past days. Door-to-door duration includes access/egress and estimated waiting to enter traffic. Driving duration excludes those components.")
-                .replace("Estimated tolls use predicted road-entry times; actual charges use executed entries.",
-                        "Estimated tolls use separate free-flow road-entry clocks; actual charges use executed entries.");
-        if (!scheduleConsequencesVisible(c)) return prompt;
-        prompt = prompt.replace("Departure options are anchored to the original plan. Origin, destination, mode and other planned activity end times remain fixed. Actual departure can be delayed by preceding activities or traffic.",
-                "Compare each departure with the initial schedule. An earlier option schedules the preceding activity to end earlier; a later option schedules it to end later. Your choice concerns this trip, with its given origin, destination and mode. Actual departure can be delayed by preceding activities or traffic.")
-                .replace("Departure time, origin, destination, travel mode and other activities are fixed.",
-                        "The departure option, origin, destination and travel mode are given for this trip.")
-                .replace("Reply with exactly one JSON object",
-                        "If the destination opens after your estimated arrival, the activity may only start at or after opening. Describe estimates as predictions when explaining your choice.\nReply with exactly one JSON object");
-        if (!c.departureOptions().isEmpty() && "friction".equals(c.schedule().get(SCHEDULE_GUIDANCE)))
-            prompt = prompt.replace("Reply with exactly one JSON object", FRICTION + "\nReply with exactly one JSON object");
-        if (!compactTables(c)) return prompt;
-        return prompt.replace("Reply with exactly one JSON object",
-                "Use the exact numeric departure_s in your answer. depClock is HH:MM and shift_m is minutes from the original plan. Displayed monetary values are rounded to 2 decimals and distances to integer metres; uniform table columns are hoisted into section headers.\nReply with exactly one JSON object");
+        boolean joint = !c.departureOptions().isEmpty();
+        boolean navigation = navigationVisible(c);
+        boolean schedule = scheduleConsequencesVisible(c);
+        boolean friction = schedule && joint && "friction".equals(c.schedule().get(SCHEDULE_GUIDANCE));
+        return renderDecisionSystem(reasonLimit, joint, navigation, schedule, friction, compactTables(c));
     }
 
     List<TravelerDecisionPolicy.DepartureOption> displayedDepartures(TravelerDecisionPolicy.Context c) {
@@ -132,10 +177,21 @@ public final class TravelerPromptRenderer {
         // Candidate display order can be shuffled; keep it after invariant personal facts.
         var displayedDepartures = displayedDepartures(c);
         appendActionSpace(s, c, displayedDepartures, compact);
-        s.append("ROUTE ATTRIBUTES\ncolumns=[routeId,distance_m,baseDistanceCost]\n");
-        for (var o : c.candidates()) s.append(Json.write(Arrays.asList(o.routeId(),
-                formatDistance(o.distanceMeters(), compact),
-                o.pricingKnowledge()==null ? null : formatMoney(o.pricingKnowledge().baseMonetaryCost(), compact)))).append('\n');
+        if (compact) {
+            s.append("ROUTE ATTRIBUTES\ncolumns=[routeId,distance_m,freeFlowRoad_m,baseDistanceCost]\n");
+            for (var o : c.candidates()) {
+                double freeFlow = o.navigationEta() != null ? o.navigationEta().freeFlowDriveSeconds() : o.expectedCarSeconds();
+                s.append(Json.write(Arrays.asList(o.routeId(),
+                        formatDistance(o.distanceMeters(), true),
+                        durationMinutes(freeFlow),
+                        o.pricingKnowledge()==null ? null : formatMoney(o.pricingKnowledge().baseMonetaryCost(), true)))).append('\n');
+            }
+        } else {
+            s.append("ROUTE ATTRIBUTES\ncolumns=[routeId,distance_m,baseDistanceCost]\n");
+            for (var o : c.candidates()) s.append(Json.write(Arrays.asList(o.routeId(),
+                    formatDistance(o.distanceMeters(), false),
+                    o.pricingKnowledge()==null ? null : formatMoney(o.pricingKnowledge().baseMonetaryCost(), false)))).append('\n');
+        }
         // All daily data follows the fixed trip/profile/schedule/pool prefix.
         s.append("SIMULATION DAY ").append(c.day()).append('\n');
         if (c.information() != null) {
@@ -166,13 +222,20 @@ public final class TravelerPromptRenderer {
         }
         appendChoices(s, c, displayedDepartures);
         s.append("YOUR SELF-WRITTEN LONG-TERM MEMORY, BEFORE TODAY\n");
-        if (c.memorySummary().isBlank()) s.append("No self-written memory yet; no pre-experiment experiences are assumed.\n");
-        else s.append("Last updated after simulation day ").append(c.memorySummaryDay()).append(".\n").append(c.memorySummary()).append('\n');
-        if(c.day()==0) s.append("No prior execution days exist yet.\n");
-        else s.append("The factual records below include the recent window and all available executions after the last summary, through simulation day ")
-                .append(c.day()-1).append(". Summary and records may overlap; count each dated execution only once.\n");
+        if (selfWrittenMemoryDisabled(c)) {
+            s.append("Disabled in this condition; rely only on the recent factual records below.\n");
+            if (c.day() == 0) s.append("No prior execution days exist yet.\n");
+            else s.append("The factual records below include only the recent window through simulation day ")
+                    .append(c.day() - 1).append(".\n");
+        } else {
+            if (c.memorySummary().isBlank()) s.append("No self-written memory yet; no pre-experiment experiences are assumed.\n");
+            else s.append("Last updated after simulation day ").append(c.memorySummaryDay()).append(".\n").append(c.memorySummary()).append('\n');
+            if(c.day()==0) s.append("No prior execution days exist yet.\n");
+            else s.append("The factual records below include the recent window and all available executions after the last summary, through simulation day ")
+                    .append(c.day()-1).append(". Summary and records may overlap; count each dated execution only once.\n");
+        }
         appendExperiences(s, decisionVisibleFacts(c), "YOUR MOST RECENT PERSONAL EXPERIENCES, OLDEST FIRST (ACTUAL EXECUTED RESULTS)", compact,
-                compact ? c.plannedDepartureSeconds() : null, compact);
+                compact ? c.plannedDepartureSeconds() : null, compact, c.latestArrivalSeconds());
         TravelerFactLedger.append(s, c.ledger(), c.day()-1);
         s.append(c.departureOptions().isEmpty() ? "Choose one of these routes for this trip; return routeId and one short reason only.\n"
                 : "Choose one listed departureSeconds and one listed routeId together; return those two fields and one short reason only.\n");
@@ -186,13 +249,12 @@ public final class TravelerPromptRenderer {
         var canonicalChoices = joint ? c.departureOptions() : List.of(planDeparture);
         // Some saved contexts have a reference estimate distinct from the grid's original slot.
         var reference = joint && !sameOriginalEstimates(c) ? List.of(planDeparture) : List.<TravelerDecisionPolicy.DepartureOption>of();
-        var observationIds = sharedTollObservations(c) ? appendTollObservationTable(s, c, canonicalChoices, reference) : null;
         boolean compact = compactTables(c);
+        var observationIds = sharedTollObservations(c) ? appendTollObservationTable(s, c, canonicalChoices, reference, compact) : null;
         s.append(joint ? "JOINT TIME AND ROUTE OPTIONS\n" : "ROUTE ESTIMATES AT PLANNED DEPARTURE\n");
         s.append("PREDICTIONS: the following rows are estimates, not actual executed results. Units follow FACT_RULES.\n");
         if (compact) {
-            s.append("Historical navigation estimates use completed days only. drive_s excludes entry waiting and walking; door_s includes them. Free-flow/zero-wait fallbacks do not imply clear roads.\n");
-            s.append("estWaitOpen_s estimates seconds before destination opening; estLate_m estimates minutes after the arrival deadline (0 means on time). These columns are omitted when the relevant limit is unavailable. estArrival is door-to-door arrival HH:MM:SS.\n");
+            s.append("Historical navigation estimates use completed days only; free-flow/zero-wait fallbacks do not imply clear roads. estWaitOpen_m is minutes before destination opening; estArrival is HH:MM:SS.\n");
             appendYesterday(s, c);
             appendCompactChoiceRows(s, joint ? displayedDepartures : canonicalChoices, c);
         } else {
@@ -218,20 +280,21 @@ public final class TravelerPromptRenderer {
 
     private static Map<TravelerDecisionPolicy.TollObservation, Integer> appendTollObservationTable(
             StringBuilder s, TravelerDecisionPolicy.Context c, List<TravelerDecisionPolicy.DepartureOption> choices,
-            List<TravelerDecisionPolicy.DepartureOption> reference) {
+            List<TravelerDecisionPolicy.DepartureOption> reference, boolean compact) {
         var ids = new LinkedHashMap<TravelerDecisionPolicy.TollObservation, Integer>();
         if (c.departureOptions().isEmpty()) {
-            for (var observation : c.information().personalPayments()) ids.computeIfAbsent(observation, ignored -> ids.size());
+            for (var observation : c.information().personalPayments()) {
+                if (!compact || observation.amount() > 0) ids.computeIfAbsent(observation, ignored -> ids.size());
+            }
         }
         for (var table : List.of(choices, reference)) for (var departure : table) for (var route : departure.routes()) {
             if (route.pricingKnowledge() == null) continue;
             for (var observation : route.pricingKnowledge().observations()) {
-                ids.computeIfAbsent(observation, ignored -> ids.size());
+                if (!compact || observation.amount() > 0) ids.computeIfAbsent(observation, ignored -> ids.size());
             }
         }
         if (!ids.isEmpty()) {
-            boolean compact = compactTables(c);
-            s.append("YOUR OWN TOLL OBSERVATIONS BEFORE TODAY\n")
+            s.append(compact ? "YOUR OWN PAID TOLL OBSERVATIONS BEFORE TODAY\n" : "YOUR OWN TOLL OBSERVATIONS BEFORE TODAY\n")
                     .append("columns=[observationId,day,linkId,entry_s,amount]\n")
                     .append("Each observationId identifies one actual historical point observation for you. Route cost details reference these IDs.\n");
             ids.forEach((e, id) -> s.append(Json.write(List.of(id, e.day(), e.linkId(),
@@ -308,6 +371,9 @@ public final class TravelerPromptRenderer {
         boolean policyPresent = options.stream().anyMatch(o -> o.tollPolicyId() != null);
         boolean policyColumn = policyPresent && policies.size() > 1;
         boolean allZeroToll = options.stream().allMatch(o -> o.estimatedToll() != null && o.estimatedToll() == 0.0);
+        boolean allTotalMatchesBase = allZeroToll && options.stream().allMatch(o ->
+                o.pricingKnowledge() != null && o.estimatedMonetaryCost() != null
+                        && Math.abs(o.estimatedMonetaryCost() - o.pricingKnowledge().baseMonetaryCost()) <= 1e-8);
         var forecastDays = options.stream().map(TravelerDecisionPolicy.Option::forecastObservedDay).distinct().toList();
         boolean forecastColumn = forecastDays.size() > 1;
         boolean allExactNav = options.stream().allMatch(o -> {
@@ -324,25 +390,29 @@ public final class TravelerPromptRenderer {
                 .append(c.information().tollHistoryBinSeconds()).append("-second time-of-day bin; unobserved entries use an uncertain zero default.\n");
         else if (sources.contains("own_historical_payments")) s.append("Current toll: unknown. Toll/total estimates use your latest own paid entry on each road in the same ")
                 .append(c.information().tollHistoryBinSeconds()).append("-second time-of-day bin; they may be outdated. Unknown does not mean free.\n");
-        if (allZeroToll) s.append("Estimated toll: 0 for all rows.\n");
+        if (allZeroToll && allTotalMatchesBase) {
+            s.append("Estimated congestion toll: 0 for all rows; totalMonetaryCost equals baseDistanceCost in ROUTE ATTRIBUTES.\n");
+        } else if (allZeroToll) {
+            s.append("Estimated congestion toll: 0 for all rows.\n");
+        }
         if (!forecastColumn) s.append("Latest forecast day (all rows): ").append(forecastDays.getFirst() == null ? "null (free-flow fallback)" : forecastDays.getFirst()).append(".\n");
         if (allExactNav) s.append("Navigation coverage (all rows): exact observed wait and all road segments.\n");
         else s.append("navCov: ok=exact wait & roads; w=wait(e/a/f), aN=adjacent, fN=fallback segments.\n");
 
-        var columns = new ArrayList<>(List.of("departure_s", "depClock", "shift_m", "routeId", "drive_s", "entryWait_s", "door_s"));
+        var columns = new ArrayList<>(List.of("departure_s", "depClock", "shift_m", "routeId", "inNetwork_m", "entryWait_m", "door_m"));
         boolean fifoColumn = choices.stream().flatMap(d -> d.routes().stream())
                 .anyMatch(o -> o.navigationEta().fifoAdjustmentSeconds() > 0);
         if (fifoColumn) {
-            columns.add("fifoAdjustment_s");
-            s.append("fifoAdjustment_s is already included in door_s to keep predicted arrivals ordered on the same route.\n");
+            columns.add("fifoAdjustment_m");
+            s.append("fifoAdjustment_m is already included in door_m to keep predicted arrivals ordered on the same route.\n");
         }
-        if (!allZeroToll) columns.add("estToll");
-        columns.add("estCost");
+        if (!allZeroToll) columns.add("estimatedToll");
+        if (!allTotalMatchesBase) columns.add("totalMonetaryCost");
         if (sourceColumn) columns.add("costSource");
         if (forecastColumn) columns.add("forecastDay");
         if (!allExactNav) columns.add("navCov");
         if (policyColumn) columns.addAll(List.of("publicPolicyId", "publicPolicyVersion"));
-        if (openColumn) columns.add("estWaitOpen_s");
+        if (openColumn) columns.add("estWaitOpen_m");
         if (lateColumn) columns.add("estLate_m");
         columns.add("estArrival");
         s.append("columns=").append(Json.write(columns)).append('\n');
@@ -354,18 +424,18 @@ public final class TravelerPromptRenderer {
             row.add(clockHm(d.departureSeconds()));
             row.add(shiftMinutes(d.departureSeconds() - c.plannedDepartureSeconds()));
             row.add(o.routeId());
-            row.add(Math.round(o.expectedCarSeconds()));
-            row.add(Math.round(eta.entryWaitSeconds()));
-            row.add(Math.round(eta.doorSeconds()));
-            if (fifoColumn) row.add(Math.round(eta.fifoAdjustmentSeconds()));
+            row.add(durationMinutes(o.expectedCarSeconds()));
+            row.add(durationMinutes(eta.entryWaitSeconds()));
+            row.add(durationMinutes(eta.doorSeconds()));
+            if (fifoColumn) row.add(durationMinutes(eta.fifoAdjustmentSeconds()));
             if (!allZeroToll) row.add(compactMoney(o.estimatedToll()));
-            row.add(compactMoney(o.estimatedMonetaryCost()));
+            if (!allTotalMatchesBase) row.add(compactMoney(o.estimatedMonetaryCost()));
             if (sourceColumn) row.add(o.pricingKnowledge()==null ? "traffic_service" : o.pricingKnowledge().source());
             if (forecastColumn) row.add(o.forecastObservedDay());
             if (!allExactNav) row.add(navCoverageCode(eta));
             if (policyColumn) row.addAll(Arrays.asList(o.tollPolicyId(), o.tollPolicyVersion()));
             double arrival = o.expectedArrivalSeconds();
-            if (openColumn) row.add(Math.round(Math.max(0, opening - arrival)));
+            if (openColumn) row.add(durationMinutes(Math.max(0, opening - arrival)));
             if (lateColumn) {
                 double lateSeconds = Math.max(0, arrival - c.latestArrivalSeconds());
                 row.add(lateSeconds > 0 && lateSeconds < 0.6 ? 0.01 : shiftMinutes(lateSeconds));
@@ -388,9 +458,20 @@ public final class TravelerPromptRenderer {
                                  List<TravelerDecisionPolicy.TollObservation> observations, List<TravelerDecisionPolicy.AnnouncedToll> announcement,
                                  Double differentBaseCost, Double differentDistance) {}
 
+    private record CompactPricingDetail(Double historicalToll, Double historicalCostSubtotal, Object unknownRoads,
+                                        String zeroObservedRoads, List<TravelerDecisionPolicy.TollObservation> paidObservations,
+                                        List<TravelerDecisionPolicy.AnnouncedToll> announcement,
+                                        Double differentBaseCost, Double differentDistance) {}
+
+    private record CompactPricingEntry(String routeId, Object departuresVal, CompactPricingDetail detail) {}
+
     private static void appendPricingDetails(StringBuilder s, List<TravelerDecisionPolicy.DepartureOption> choices,
                                              TravelerDecisionPolicy.Context c,
                                              Map<TravelerDecisionPolicy.TollObservation, Integer> observationIds) {
+        if (compactTables(c)) {
+            appendCompactPricingDetails(s, choices, c, observationIds);
+            return;
+        }
         boolean header = false;
         for (var original : c.candidates()) {
             var groups = new LinkedHashMap<PricingDetail,List<Double>>();
@@ -413,21 +494,104 @@ public final class TravelerPromptRenderer {
                     header = true;
                 }
                 var detail = entry.getKey();
-                boolean compact = compactTables(c);
                 var observationColumn = observationIds == null
-                        ? detail.observations().stream().map(e -> paymentRow(e, compact)).toList()
+                        ? detail.observations().stream().map(e -> paymentRow(e, false)).toList()
                         : detail.observations().stream().map(observationIds::get).toList();
-                Object departuresVal = entry.getValue().size() == choices.size() ? "all_listed"
-                        : compact ? entry.getValue().stream().map(TravelerPromptRenderer::compactNumber).toList() : entry.getValue();
+                Object departuresVal = entry.getValue().size() == choices.size() ? "all_listed" : entry.getValue();
                 s.append(Json.write(Arrays.asList(original.routeId(), departuresVal,
-                        formatMoney(detail.historicalToll(), compact), formatMoney(detail.historicalCostSubtotal(), compact),
+                        detail.historicalToll(), detail.historicalCostSubtotal(),
                         detail.unknownLinks(), observationColumn,
                         detail.announcement().stream().map(r -> List.of(r.linkId(),
-                                formatTime(r.startSeconds(), compact), formatTime(r.endSeconds(), compact),
-                                formatMoney(r.amount(), compact))).toList(),
-                        formatMoney(detail.differentBaseCost(), compact),
-                        formatDistance(detail.differentDistance(), compact)))).append('\n');
+                                r.startSeconds(), r.endSeconds(), r.amount())).toList(),
+                        detail.differentBaseCost(), detail.differentDistance()))).append('\n');
             }
+        }
+    }
+
+    private static void appendCompactPricingDetails(StringBuilder s, List<TravelerDecisionPolicy.DepartureOption> choices,
+                                                    TravelerDecisionPolicy.Context c,
+                                                    Map<TravelerDecisionPolicy.TollObservation, Integer> observationIds) {
+        var entries = new ArrayList<CompactPricingEntry>();
+        for (var original : c.candidates()) {
+            var groups = new LinkedHashMap<CompactPricingDetail, List<Double>>();
+            for (var d : choices) {
+                var o = d.routes().stream().filter(r -> r.routeId().equals(original.routeId())).findFirst().orElseThrow();
+                var k = o.pricingKnowledge();
+                boolean history = k != null && (k.source().equals("own_historical_payments") || k.source().equals("personal_history_zero_prior"));
+                List<TravelerDecisionPolicy.TollObservation> paid = history
+                        ? k.observations().stream().filter(obs -> obs.amount() > 0).toList() : List.of();
+                List<TravelerDecisionPolicy.TollObservation> zeroObs = history
+                        ? k.observations().stream().filter(obs -> obs.amount() == 0).toList() : List.of();
+                String zeroSummary = zeroObs.isEmpty() ? null
+                        : zeroObs.size() + "/" + o.links().size() + " (latest d"
+                        + zeroObs.stream().mapToInt(TravelerDecisionPolicy.TollObservation::day).max().orElseThrow() + ")";
+                Object unknownRoads = !history || k.unknownLinks().isEmpty() ? 0
+                        : (k.observations().isEmpty() && k.unknownLinks().size() == o.links().size()
+                        ? "all_links" : k.unknownLinks().size() + "/" + o.links().size());
+                var detail = new CompactPricingDetail(
+                        history ? k.knownTollSubtotal() : null,
+                        history ? k.baseMonetaryCost() + k.knownTollSubtotal() : null,
+                        unknownRoads, zeroSummary, paid,
+                        k == null ? List.of() : k.announcement(),
+                        k != null && (original.pricingKnowledge() == null || k.baseMonetaryCost() != original.pricingKnowledge().baseMonetaryCost()) ? k.baseMonetaryCost() : null,
+                        o.distanceMeters() != original.distanceMeters() ? o.distanceMeters() : null);
+                if (history || !detail.announcement().isEmpty() || detail.differentBaseCost() != null || detail.differentDistance() != null) {
+                    groups.computeIfAbsent(detail, ignored -> new ArrayList<>()).add(d.departureSeconds());
+                }
+            }
+            for (var entry : groups.entrySet()) {
+                Object departuresVal = entry.getValue().size() == choices.size() ? "all_listed"
+                        : entry.getValue().stream().map(TravelerPromptRenderer::compactNumber).toList();
+                entries.add(new CompactPricingEntry(original.routeId(), departuresVal, entry.getKey()));
+            }
+        }
+        if (entries.isEmpty()) return;
+        boolean hasHistory = entries.stream().anyMatch(e -> e.detail().historicalToll() != null);
+        boolean hasZeroObs = entries.stream().anyMatch(e -> e.detail().zeroObservedRoads() != null);
+        boolean hasPaidObs = entries.stream().anyMatch(e -> !e.detail().paidObservations().isEmpty());
+        boolean hasAnnounced = entries.stream().anyMatch(e -> !e.detail().announcement().isEmpty());
+        boolean hasOverrideBase = entries.stream().anyMatch(e -> e.detail().differentBaseCost() != null);
+        boolean hasOverrideDist = entries.stream().anyMatch(e -> e.detail().differentDistance() != null);
+
+        var columns = new ArrayList<String>(List.of("routeId", "departures_s"));
+        if (hasHistory) columns.addAll(List.of("historicalToll", "historicalCostSubtotal", "unknownRoads"));
+        if (hasZeroObs) columns.add("zeroObservedRoads");
+        if (hasPaidObs) columns.add(observationIds == null ? "paidPaymentRows" : "paidObservationIds");
+        if (hasAnnounced) columns.add("announcedRuleRows");
+        if (hasOverrideBase) columns.add("overrideBaseCost");
+        if (hasOverrideDist) columns.add("overrideDistance_m");
+
+        s.append("VISIBLE ROUTE COST DETAILS\ncolumns=").append(Json.write(columns)).append('\n');
+        s.append("departures_s=\"all_listed\" applies to every departure above.");
+        if (hasHistory) s.append(" unknownRoads counts unobserved route links (\"all_links\"=all, 0=none; 0 does not certify a current price—read costSource).");
+        if (hasZeroObs) s.append(" zeroObservedRoads counts links previously observed at 0 toll (with latest day).");
+        if (hasAnnounced) s.append(" Announced rule rows=[linkId,start_s,end_s,amount].");
+        s.append('\n');
+
+        for (var e : entries) {
+            var d = e.detail();
+            var row = new ArrayList<Object>(columns.size());
+            row.add(e.routeId());
+            row.add(e.departuresVal());
+            if (hasHistory) {
+                row.add(formatMoney(d.historicalToll(), true));
+                row.add(formatMoney(d.historicalCostSubtotal(), true));
+                row.add(d.unknownRoads());
+            }
+            if (hasZeroObs) row.add(d.zeroObservedRoads());
+            if (hasPaidObs) {
+                row.add(observationIds == null
+                        ? d.paidObservations().stream().map(obs -> paymentRow(obs, true)).toList()
+                        : d.paidObservations().stream().map(observationIds::get).toList());
+            }
+            if (hasAnnounced) {
+                row.add(d.announcement().stream().map(r -> List.of(r.linkId(),
+                        formatTime(r.startSeconds(), true), formatTime(r.endSeconds(), true),
+                        formatMoney(r.amount(), true))).toList());
+            }
+            if (hasOverrideBase) row.add(formatMoney(d.differentBaseCost(), true));
+            if (hasOverrideDist) row.add(formatDistance(d.differentDistance(), true));
+            s.append(Json.write(row)).append('\n');
         }
     }
 
@@ -473,8 +637,8 @@ public final class TravelerPromptRenderer {
                     .append("Decision style: ").append(profile.decisionStyle()).append("; ").append(profile.decisionStyleDescription()).append(".\n");
             if (destination.equals("work")) s.append("Work timeliness: ").append(profile.workTimeliness()).append("; ").append(switch (profile.workTimeliness()) {
                 case MUST_ON_TIME -> "Meeting the stated work deadline is a high priority for you.";
-                case SLIGHT_LATE -> "You are less concerned about small lateness than large lateness; the stated deadline is unchanged and any arrival after it is still late.";
-                case EARLY_ARRIVAL -> "You prefer time to settle before work; no numerical preparation period is assumed.";
+                case SLIGHT_LATE -> "You are less concerned about small lateness than large lateness, and may weigh minor lateness against long travel times or very early departures.";
+                case EARLY_ARRIVAL -> "You prefer time to settle before work; no numerical preparation period is assumed, and arriving earlier than needed before opening does not offer additional benefit.";
             }).append('\n');
             else s.append("Work-timeliness preferences do not create a work deadline for this non-work destination.\n");
         }
@@ -482,6 +646,11 @@ public final class TravelerPromptRenderer {
 
     static void appendExperiences(StringBuilder s, List<TravelerMemory.Experience> experiences, String title, boolean compact,
                                   Double plannedDepartureSeconds, boolean readableOutcomes) {
+        appendExperiences(s, experiences, title, compact, plannedDepartureSeconds, readableOutcomes, null);
+    }
+
+    static void appendExperiences(StringBuilder s, List<TravelerMemory.Experience> experiences, String title, boolean compact,
+                                  Double plannedDepartureSeconds, boolean readableOutcomes, Double latestArrivalSeconds) {
         s.append(title).append('\n');
         if (experiences.isEmpty()) {
             s.append("No previous personal experiences are recorded. No pre-experiment habits are assumed.\n");
@@ -490,12 +659,13 @@ public final class TravelerPromptRenderer {
         if (!compact) {
             var columns = new ArrayList<>(List.of("day", "routeId", "selectedDeparture_s"));
             if (plannedDepartureSeconds != null) columns.addAll(List.of("depClock", "shift_m"));
-            columns.addAll(List.of("actualDeparture_s", "drive_s", "door_s"));
-            columns.addAll(readableOutcomes ? List.of("arrClock", "punctuality") : List.of("arrival_s", "late_s"));
-            columns.addAll(List.of("unfinished", "stuck", "tollPaid", "paymentRows"));
+            columns.add("actualDeparture_s");
+            columns.addAll(readableOutcomes ? List.of("entryWait_m", "inNetwork_m", "door_m", "arrClock", "margin_m")
+                    : List.of("drive_s", "door_s", "arrival_s", "late_s"));
+            columns.addAll(List.of("unfinished", "stuck", readableOutcomes ? "congestionTollPaid" : "tollPaid", "paymentRows"));
             s.append("columns=").append(!readableOutcomes && plannedDepartureSeconds == null
                     ? "[" + String.join(",", columns) + "]" : Json.write(columns)).append('\n');
-            experiences.forEach(e -> appendExperience(s, e, plannedDepartureSeconds, readableOutcomes));
+            experiences.forEach(e -> appendExperience(s, e, plannedDepartureSeconds, readableOutcomes, latestArrivalSeconds));
             return;
         }
         boolean anyFailure = experiences.stream().anyMatch(e -> e.arrivalSeconds() == null || e.stuck());
@@ -504,13 +674,13 @@ public final class TravelerPromptRenderer {
         boolean allTollNull = experiences.stream().allMatch(e -> e.tollPaid() == null);
         boolean tollColumn = !allTollZero && !allTollNull;
         if (!anyFailure) s.append("All recent experiences completed normally (unfinished=false, stuck=false).\n");
-        if (allTollZero && !anyPayments) s.append("Toll paid: 0 with no road payment rows in these records.\n");
+        if (allTollZero && !anyPayments) s.append("Congestion toll paid: 0 with no road payment rows in these records.\n");
         else if (allTollNull && !anyPayments) s.append("No road toll payments in these records.\n");
         var columns = new ArrayList<>(List.of("day", "routeId", "selectedDeparture_s"));
         if (plannedDepartureSeconds != null) columns.addAll(List.of("depClock", "shift_m"));
-        columns.addAll(List.of("actualDeparture_s", "drive_s", "door_s", "arrClock", "punctuality"));
+        columns.addAll(List.of("actualDeparture_s", "entryWait_m", "inNetwork_m", "door_m", "arrClock", "margin_m"));
         if (anyFailure) columns.addAll(List.of("unfinished", "stuck"));
-        if (tollColumn) columns.add("tollPaid");
+        if (tollColumn) columns.add("congestionTollPaid");
         if (anyPayments) columns.add("paymentRows");
         s.append("columns=").append(Json.write(columns)).append('\n');
         for (var e : experiences) {
@@ -523,8 +693,11 @@ public final class TravelerPromptRenderer {
                 row.add(selected == null ? null : shiftMinutes(selected - plannedDepartureSeconds));
             }
             row.add(compactNumber(e.departureSeconds()));
-            row.add(compactNumber(e.carSeconds())); row.add(compactNumber(e.doorSeconds()));
-            row.add(arrivalClock(e)); row.add(punctuality(e));
+            row.add(durationMinutes(e.preTrafficWaitSeconds()));
+            row.add(durationMinutes(e.inNetworkSeconds()));
+            row.add(durationMinutes(e.doorSeconds()));
+            row.add(arrivalClock(e));
+            row.add(arrivalMarginMinutes(e, latestArrivalSeconds));
             if (anyFailure) { row.add(e.arrivalSeconds() == null); row.add(e.stuck()); }
             if (tollColumn) row.add(compactMoney(e.tollPaid()));
             if (anyPayments) row.add(e.tollObservations().stream().map(p -> paymentRow(p, true)).toList());
@@ -557,16 +730,25 @@ public final class TravelerPromptRenderer {
     }
 
     private static void appendExperience(StringBuilder s, TravelerMemory.Experience e, Double plannedDepartureSeconds,
-                                         boolean readableOutcomes) {
+                                         boolean readableOutcomes, Double latestArrivalSeconds) {
         Double selected = e.selectedDepartureSeconds();
         var row = new ArrayList<Object>(Arrays.asList(e.day(), e.routeId(), selected));
         if (plannedDepartureSeconds != null) {
             row.add(selected == null ? null : clockHm(selected));
             row.add(selected == null ? null : shiftMinutes(selected - plannedDepartureSeconds));
         }
-        row.addAll(Arrays.asList(e.departureSeconds(), e.carSeconds(), e.doorSeconds(),
-                readableOutcomes ? arrivalClock(e) : e.arrivalSeconds(),
-                readableOutcomes ? punctuality(e) : e.lateSeconds(),
+        row.add(e.departureSeconds());
+        if (readableOutcomes) {
+            row.addAll(Arrays.asList(
+                    durationMinutes(e.preTrafficWaitSeconds()),
+                    durationMinutes(e.inNetworkSeconds()),
+                    durationMinutes(e.doorSeconds()),
+                    arrivalClock(e),
+                    arrivalMarginMinutes(e, latestArrivalSeconds)));
+        } else {
+            row.addAll(Arrays.asList(e.carSeconds(), e.doorSeconds(), e.arrivalSeconds(), e.lateSeconds()));
+        }
+        row.addAll(Arrays.asList(
                 e.arrivalSeconds() == null, e.stuck(), e.tollPaid(),
                 e.tollObservations().stream().map(TravelerPromptRenderer::paymentRow).toList()));
         s.append(Json.write(row)).append('\n');
@@ -632,8 +814,9 @@ public final class TravelerPromptRenderer {
         for (var e : c.history()) {
             if (e.day() <= last || e.day() >= c.day()) throw new IllegalArgumentException("Same-day/future or unordered personal experience");
             last = e.day();
-            for (Double value : Arrays.asList(e.carSeconds(), e.arrivalSeconds(), e.lateSeconds(), e.departureSeconds(), e.doorSeconds()))
+            for (Double value : Arrays.asList(e.carSeconds(), e.arrivalSeconds(), e.lateSeconds(), e.departureSeconds(), e.doorSeconds(), e.preTrafficWaitSeconds()))
                 if (value != null) requireTime(value);
+            e.inNetworkSeconds();
             if (e.tollPaid() != null) requireTime(e.tollPaid());
             e.tollObservations().forEach(p -> { validatePayment(p, c.day()); if (p.day() != e.day()) throw new IllegalArgumentException("Payment and experience day mismatch"); });
         }
@@ -775,7 +958,7 @@ public final class TravelerPromptRenderer {
         if (v == Math.rint(v) && Math.abs(v) < 1e15) return (long) v;
         return value;
     }
-    private static Number compactMoney(Double value) {
+    static Number compactMoney(Double value) {
         if (value == null) return null;
         double v = value;
         if (v == 0.0) return 0L;
@@ -794,14 +977,45 @@ public final class TravelerPromptRenderer {
         s.append("Yesterday (day ").append(last.day()).append("): route ").append(last.routeId());
         if (last.selectedDepartureSeconds() != null) {
             double selected = last.selectedDepartureSeconds();
-            s.append(", chose ").append(clock(selected)).append(" (")
-                    .append(shiftMinutes(selected - c.plannedDepartureSeconds())).append(" min from original plan)");
+            s.append(", chose ").append(clockHm(selected)).append(" (")
+                    .append(signedMinutes(selected - c.plannedDepartureSeconds())).append(" from original plan)");
         }
         if (last.departureSeconds() != null) s.append(", departed ").append(clock(last.departureSeconds()));
-        s.append(", ").append(arrivalOutcome(last));
-        if (last.doorSeconds() != null) s.append(", door ").append(Math.round(last.doorSeconds() / 60.0)).append('m');
-        if (last.tollPaid() != null) s.append(", toll ").append(compactMoney(last.tollPaid()));
+        if (last.doorSeconds() != null) {
+            s.append(", door ").append(durationMinutes(last.doorSeconds())).append('m');
+            Double inNet = last.inNetworkSeconds();
+            if (last.preTrafficWaitSeconds() != null && inNet != null) {
+                s.append(" (entryWait ").append(durationMinutes(last.preTrafficWaitSeconds()))
+                        .append("m, inNetwork ").append(durationMinutes(inNet)).append("m)");
+            } else if (last.preTrafficWaitSeconds() != null) {
+                s.append(" (entryWait ").append(durationMinutes(last.preTrafficWaitSeconds())).append("m)");
+            }
+        }
+        if (last.arrivalSeconds() == null) {
+            s.append(", unfinished");
+        } else {
+            s.append(", arrived ").append(clock(last.arrivalSeconds()));
+            if (c.latestArrivalSeconds() != null && !last.stuck()) {
+                s.append(" (margin ").append(signedMinutes(c.latestArrivalSeconds() - last.arrivalSeconds())).append(')');
+            }
+        }
+        if (last.tollPaid() != null) s.append(", congestion toll ").append(compactMoney(last.tollPaid()));
         s.append(".\n");
+    }
+
+    static Number arrivalMarginMinutes(TravelerMemory.Experience e, Double latestArrivalSeconds) {
+        if (latestArrivalSeconds == null || e.arrivalSeconds() == null || e.stuck()) return null;
+        double marginSeconds = latestArrivalSeconds - e.arrivalSeconds();
+        Number minutes = durationMinutes(marginSeconds);
+        if (marginSeconds < 0 && minutes.doubleValue() >= 0) return -0.1;
+        return minutes;
+    }
+
+    static String signedMinutes(double seconds) {
+        Number minutes = durationMinutes(seconds);
+        if (seconds < 0 && minutes.doubleValue() >= 0) return "-0.1m";
+        if (seconds > 0 && minutes.doubleValue() > 0) return "+" + minutes + "m";
+        return minutes + "m";
     }
 
     private static String arrivalClock(TravelerMemory.Experience e) {
@@ -827,6 +1041,14 @@ public final class TravelerPromptRenderer {
         if (arrival == null) return "unfinished";
         String status = punctuality(e);
         return "arrived " + arrival + (status == null ? "" : " (" + status + ")");
+    }
+
+    static Number durationMinutes(Double seconds) {
+        if (seconds == null) return null;
+        var scaled = BigDecimal.valueOf(seconds / 60.0).setScale(1, RoundingMode.HALF_UP).stripTrailingZeros();
+        if (scaled.signum() == 0) return 0L;
+        if (scaled.scale() <= 0) return scaled.longValueExact();
+        return scaled.doubleValue();
     }
 
     private static Number shiftMinutes(double seconds) {

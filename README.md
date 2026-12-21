@@ -23,32 +23,13 @@ Part of [AgenticCity](https://github.com/Agentic-City-Research), **AgenticMobili
 
 > **What happens when thousands of AI travelers share the same road network and shift their departures?**
 
-Below is a Sioux Falls traffic replay preview comparing **MATSim agents**, **LLM traveler agents**, and **LLM travelers with a pricing manager** on simulation Day 100.
+Below is a Sioux Falls morning-peak (`06:00–09:30`) simulation replay on **Day 100** (Seed 4711, 10% sample) comparing **LLM Traveler agents (No Toll)** against **LLM Travelers + Grounded Pricing Manager (5 tolled links @ 1.0)**, with synchronized congestion load and cumulative AM link delay (`−10.9%`).
 
 <p align="center">
-  <img src="docs/assets/figures/Day100.gif"
-       alt="Sioux Falls traffic replay on simulation Day 100 comparing MATSim, LLM Travelers, and Joint"
-       width="82%">
+  <img src="docs/assets/figures/seed4711_day100_am_comparison.gif"
+       alt="Sioux Falls Day 100 morning-peak traffic replay comparing LLM Traveler (No Toll) vs LLM + Manager (5 Tolled Links)"
+       width="92%">
 </p>
-
-<details>
-<summary>View earlier replay snapshots (simulation Day 1 and Day 50)</summary>
-
-#### Simulation Day 1
-<p align="center">
-  <img src="docs/assets/figures/Day1.gif"
-       alt="Sioux Falls traffic replay on simulation Day 1"
-       width="80%">
-</p>
-
-#### Simulation Day 50
-<p align="center">
-  <img src="docs/assets/figures/Day50.gif"
-       alt="Sioux Falls traffic replay on simulation Day 50"
-       width="80%">
-</p>
-
-</details>
 
 
 <a id="how-it-works"></a>
@@ -90,14 +71,14 @@ cd Agentic-Mobility
 sh ./mvnw -B clean package    # Windows PowerShell: .\mvnw.cmd -B clean package
 ```
 
-This builds `matsim-example-project-0.0.1-SNAPSHOT.jar`. Run the commands below from the repository root.
+This builds `agentic-mobility-0.3.0-SNAPSHOT.jar`. Run the commands below from the repository root.
 
 ### 2. Verify installation without an LLM (100 people, 2 days)
 
 ```bash
-java -Xmx4g -cp matsim-example-project-0.0.1-SNAPSHOT.jar org.matsim.agentic.MorningExperiment \
+java -Xmx4g -jar agentic-mobility-0.3.0-SNAPSHOT.jar \
   --config scenarios/SiouxFalls-public/config.xml \
-  --mode hybrid --policy mnl --llm-agents 0 \
+  --policy mnl --llm-agents 0 \
   --demand 100 --sample-persons 100 --days 2 \
   --population-seed 4711 --seed 4711 \
   --output output/quickstart
@@ -107,9 +88,9 @@ java -Xmx4g -cp matsim-example-project-0.0.1-SNAPSHOT.jar org.matsim.agentic.Mor
 <summary>Windows PowerShell command</summary>
 
 ```powershell
-java -Xmx4g -cp matsim-example-project-0.0.1-SNAPSHOT.jar org.matsim.agentic.MorningExperiment `
+java -Xmx4g -jar agentic-mobility-0.3.0-SNAPSHOT.jar `
   --config scenarios/SiouxFalls-public/config.xml `
-  --mode hybrid --policy mnl --llm-agents 0 `
+  --policy mnl --llm-agents 0 `
   --demand 100 --sample-persons 100 --days 2 `
   --population-seed 4711 --seed 4711 `
   --output output/quickstart
@@ -117,7 +98,7 @@ java -Xmx4g -cp matsim-example-project-0.0.1-SNAPSHOT.jar org.matsim.agentic.Mor
 
 </details>
 
-Check `output/quickstart/morning/status.json` for `complete: true`, `daysCompleted: 2`, and `integrityVerified: true`. For research-scale runs, see [sampling and capacity guidance](docs/guides/scenarios-and-data.md#sampling-and-capacity).
+Check `output/quickstart/agentic/status.json` for `complete: true`, `daysCompleted: 2`, and `integrityVerified: true`. For research-scale runs, see [sampling and capacity guidance](docs/guides/scenarios-and-data.md#sampling-and-capacity).
 
 ### 3. Run your first LLM traveler simulation (3 LLM travelers, 7 days)
 
@@ -126,9 +107,9 @@ export AGENTIC_BASE_URL='https://YOUR_API_HOST/v1'
 export AGENTIC_MODEL='YOUR_MODEL_ID'
 export AGENTIC_API_KEY='YOUR_API_KEY'
 
-java -Xmx8g -cp matsim-example-project-0.0.1-SNAPSHOT.jar org.matsim.agentic.MorningExperiment \
+java -Xmx8g -jar agentic-mobility-0.3.0-SNAPSHOT.jar \
   --config scenarios/SiouxFalls-public/config.xml \
-  --mode hybrid --demand 100 --sample-rate 0.1 \
+  --demand 100 --sample-rate 0.1 \
   --population-seed 4711 --seed 4711 --days 7 \
   --policy llm --llm-agents 3 --concurrency 3 \
   --thinking omit --response-format omit --max-requests 500 \
@@ -143,9 +124,9 @@ $env:AGENTIC_BASE_URL = 'https://YOUR_API_HOST/v1'
 $env:AGENTIC_MODEL = 'YOUR_MODEL_ID'
 $env:AGENTIC_API_KEY = 'YOUR_API_KEY'
 
-java -Xmx8g -cp matsim-example-project-0.0.1-SNAPSHOT.jar org.matsim.agentic.MorningExperiment `
+java -Xmx8g -jar agentic-mobility-0.3.0-SNAPSHOT.jar `
   --config scenarios/SiouxFalls-public/config.xml `
-  --mode hybrid --demand 100 --sample-rate 0.1 `
+  --demand 100 --sample-rate 0.1 `
   --population-seed 4711 --seed 4711 --days 7 `
   --policy llm --llm-agents 3 --concurrency 3 `
   --thinking omit --response-format omit --max-requests 500 `
@@ -154,7 +135,7 @@ java -Xmx8g -cp matsim-example-project-0.0.1-SNAPSHOT.jar org.matsim.agentic.Mor
 
 </details>
 
-Inspect accepted choices in `morning/decisions.jsonl.gz` and realized trips in `morning/trips.jsonl.gz`.
+Inspect accepted choices in `agentic/traveler/decisions.jsonl.gz`, realized trips in `agentic/panel/trip-panel.csv.gz`, and daily aggregates in `agentic/summary/metrics.jsonl.gz`.
 [API setup →](docs/guides/quickstart.md#4-connect-an-existing-model-service) · [Outputs & evaluation →](docs/guides/operating-guide.md#outputs-and-evaluation) · [Troubleshooting →](docs/guides/quickstart.md#troubleshooting)
 
 
@@ -165,7 +146,7 @@ The following historical experiment connects individual decisions with outcomes 
 
 ### Five configurations over 100 simulation days
 
-**Historical results:** these figures describe the recorded experiment builds and settings. Consult the [experiment record](docs/assets/data/seed268/seed268-experiments.md) for reproduction.
+**Historical results:** these figures describe the recorded experiment builds and settings. Consult the [experiment record](docs/experiments/archives/seed268-paper/README.md) for reproduction.
 
 We compare five configurations of the enriched Sioux Falls scenario over **Days 1–100**, using **simulation seed 268**. All share the same scenario inputs, sampled population and target-trip cohort. Constrained MNL and both LLM traveler configurations share fixed route and departure-time options. Traveler agents use `qwen3.5-9b`; pricing agents use `deepseek-flash`.
 
@@ -177,7 +158,7 @@ We compare five configurations of the enriched Sioux Falls scenario over **Days 
 | Manager | MATSim replanning | Enabled; tolls from simulation Day 21 |
 | Joint | LLM route–departure choices | Enabled; tolls from simulation Day 21 |
 
-For the MNL configuration implementation, see [MNL setup](docs/mnl-joint.md).
+For the MNL configuration implementation, see [MNL setup](docs/architecture/baselines.md).
 
 ### Individual and system outcomes
 
@@ -251,7 +232,7 @@ All six selected routes and departure times match execution. Simulation Day 27's
 
 </details>
 
-[Case records and execution checks →](docs/assets/data/seed268/seed268-individual-cases.md)
+[Case records and execution checks →](docs/experiments/archives/seed268-paper/individual-cases.md)
 
 ### Current toll information and route choice
 
@@ -276,7 +257,7 @@ Links are identified retrospectively before charging and in the no-toll comparis
 
 **Interpretation.** The main comparison contains one run per configuration. MNL uses uncalibrated homogeneous parameters, and some executable builds differ. Shared traffic and pre-existing differences limit causal attribution and claims of traveler–pricing synergy.
 
-**[Experiment settings, data, behavioral results and validation →](docs/assets/data/seed268/seed268-experiments.md)**
+**[Experiment settings, data, behavioral results and validation →](docs/experiments/archives/seed268-paper/README.md)**
 
 
 <br>

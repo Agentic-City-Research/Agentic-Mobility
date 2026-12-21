@@ -162,7 +162,7 @@ class MnlTravelerPolicyTest {
         };
         assertEquals(0, new CommandLine(settings).execute("--config",config.toString(),"--output",out.toString(),
                 "--policy","mnl","--llm-agents","all","--mnl-parameters",parameters().toString(),
-                "--manager","--informed-share","1","--days","2","--concurrency","2","--seed","9261"));
+                "--manager","--manager-reflection-interval","1","--informed-share","1","--days","2","--concurrency","2","--seed","9261"));
         assertEquals(2, calls.get());
         assertEquals(2, JsonlTestSupport.readLines(out.resolve("agentic/traveler/baseline-choices.jsonl.gz")).size());
         var publicContext = Json.readTree(Files.readString(out.resolve("agentic/manager/manager-public-environment.json")));

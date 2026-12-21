@@ -124,8 +124,9 @@ final class ManagerEnvironment {
         response.put("evaluatedAtIteration", iteration);
         response.put("nativeInnovationDisableAfterIteration", innovationDisableAfter);
         response.put("routeChoiceEnabled", controlledPersons > 0 || innovationActive("ReRoute", iteration));
-        response.put("departureTimeChoiceEnabled", llmDepartureChoice || mnlDepartureChoice || !fixedTimes && innovationActive("TimeAllocationMutator", iteration));
-        response.put("nativeDepartureTimeMutationEnabled", !fixedTimes && innovationActive("TimeAllocationMutator", iteration));
+        boolean nativeTimeActive = !fixedTimes && innovationActive("TimeAllocationMutator", iteration);
+        response.put("departureTimeChoiceEnabled", llmDepartureChoice || mnlDepartureChoice || nativeTimeActive);
+        response.put("nativeDepartureTimeMutationEnabled", nativeTimeActive);
         response.put("llmJointDepartureAndRouteChoiceEnabled", llmDepartureChoice);
         response.put("mnlJointDepartureAndRouteChoiceEnabled", mnlDepartureChoice);
         if (llmDepartureChoice || mnlDepartureChoice) {
@@ -133,6 +134,9 @@ final class ManagerEnvironment {
             response.put("priceResponse", "Controlled target trips choose listed departure times and routes jointly. Other trips retain native routing and "
                     + (fixedTimes ? "original planned activity ends" : "native selected-plan activity ends, including enabled time mutation")
                     + ". Fixed OD and mode; no trip cancellation. Native plan selection may respond with lag because scores refresh after execution.");
+        } else if (nativeTimeActive) {
+            response.put("priceResponse", "Prices can change route choice, native departure-time mutation selection, and native plan selection. "
+                    + "Fixed OD demand and car mode; no trip cancellation. Stored native plans may retain scores from earlier policies until executed again.");
         }
         response.put("modeChoiceEnabled", innovationActive("ModeChoice", iteration)
                 || innovationActive("ChangeTripMode", iteration) || innovationActive("ChangeLegMode", iteration));

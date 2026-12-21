@@ -323,7 +323,7 @@ python -c "import gzip,json; f=gzip.open(r'output/your-run/morning/attempts.json
 
 Logs for disabled roles may not exist. Retaining the model, generation settings, system and user messages, output, template version, and input hashes helps with review. Identical prompts and random seeds do not guarantee identical responses from a remote model.
 
-Source code: [traveler decision](../../src/main/java/org/matsim/agentic/MorningPromptRenderer.java), [traveler reflection](../../src/main/java/org/matsim/agentic/MorningMemoryUpdater.java), [manager policy](../../src/main/java/org/matsim/agentic/MorningManager.java), [manager reflection](../../src/main/java/org/matsim/agentic/MorningManagerMemory.java), [semantic review](../../src/main/java/org/matsim/agentic/MorningSemanticReview.java), and [output schema](../../src/main/java/org/matsim/agentic/MorningOutputContract.java).
+Source code: [traveler decision](../../src/main/java/org/matsim/agentic/TravelerPromptRenderer.java), [traveler reflection](../../src/main/java/org/matsim/agentic/TravelerMemoryReflector.java), [manager policy](../../src/main/java/org/matsim/agentic/PricingManager.java), [manager reflection](../../src/main/java/org/matsim/agentic/ManagerMemory.java), [prompt templates](../../src/main/java/org/matsim/agentic/PromptTemplates.java), and [output schema](../../src/main/java/org/matsim/agentic/TravelerOutputContract.java).
 
 ## Audit the per-request JSON schema
 
@@ -342,6 +342,6 @@ The following example uses two legal routes, two legal departure times, and the 
 }
 ```
 
-Traveler reflection uses a single required `memory` string with its own character ceiling. Manager policies constrain the rule and decision objects. Manager reflection validates the word ceiling locally. The [output contract](../../src/main/java/org/matsim/agentic/MorningOutputContract.java) defines the shared schema rules. The [manager policy implementation](../../src/main/java/org/matsim/agentic/MorningManager.java) adds the role's business checks.
+Traveler reflection uses a single required `memory` string with its own character ceiling. Manager policies constrain the rule and decision objects. Manager reflection validates the word ceiling locally. The [output contract](../../src/main/java/org/matsim/agentic/TravelerOutputContract.java) defines the shared schema rules. The [manager policy implementation](../../src/main/java/org/matsim/agentic/PricingManager.java) adds the role's business checks.
 
 In `json_schema` mode the request carries a strict schema with the name `morning_output`. In `json_object` mode the applicable prompt may also carry the schema in text. Java validates the parsed result and the actual route, time, or policy contract. Compare an attempt's logged `outputSchema` and `modelSettings` with its `response` and final accepted record. Review the recorded hashes and template version when reproducing a request.

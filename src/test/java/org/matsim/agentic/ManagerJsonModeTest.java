@@ -41,14 +41,18 @@ class ManagerJsonModeTest {
             assertTrue(((String) manager.context(21, 0, priced).get("managerMemory")).contains("Day 20"));
 
             assertEquals(4, api.requests.size());
-            for (var request : api.requests) {
+            for (int i = 0; i < api.requests.size(); i++) {
+                var request = api.requests.get(i);
                 String system = request.at("/messages/0/content").asText();
-                assertTrue(system.contains("JSON output contract (morning-json-object-v1)"));
+                String expectedContract = i == 2 ? "JSON output contract (morning-json-object-ordered-v2)" : "JSON output contract (morning-json-object-v1)";
+                assertTrue(system.contains(expectedContract));
                 assertTrue(system.contains("not the schema itself"));
                 assertEquals("json_object", request.at("/response_format/type").asText());
                 assertFalse(request.get("response_format").has("json_schema"));
             }
-            assertTrue(api.requests.get(2).at("/messages/0/content").asText().contains("\"maxLength\":400"));
+            String policySystem = api.requests.get(2).at("/messages/0/content").asText();
+            assertTrue(policySystem.contains("\"maxLength\":1200"));
+            assertTrue(policySystem.contains("Emit top-level keys in exact order [\"decision\",\"rules\"]"));
             assertEquals(notes, Json.readTree(api.requests.get(2).at("/messages/1/content").asText()).get("managerMemory").asText());
 
             output.flush();

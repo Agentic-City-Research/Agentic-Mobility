@@ -37,7 +37,7 @@ Run from the repository root. Configure your model-service environment first if 
 ### Shared settings
 
 ```bash
-MOBILITY_JAR='matsim-example-project-0.0.1-SNAPSHOT.jar'
+MOBILITY_JAR='agentic-mobility-0.3.0-SNAPSHOT.jar'
 MOBILITY_APP='org.matsim.agentic.MorningExperiment'
 
 MOBILITY_COMMON=(
@@ -96,7 +96,7 @@ Choose the configuration you need. Each command creates a separate run. Add `--v
 These are the equivalents of the Bash arrays above. Set the model-service environment in this PowerShell session before a live LLM configuration.
 
 ```powershell
-$MobilityJar = 'matsim-example-project-0.0.1-SNAPSHOT.jar'
+$MobilityJar = 'agentic-mobility-0.3.0-SNAPSHOT.jar'
 $MobilityApp = 'org.matsim.agentic.MorningExperiment'
 
 $MobilityCommon = @(

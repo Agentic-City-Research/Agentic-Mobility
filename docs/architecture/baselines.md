@@ -4,7 +4,7 @@
 
 ## Current joint route-and-departure MNL
 
-`--policy mnl` controls route and departure-time choices for selected target trips. Use `--mode hybrid --llm-agents all` for the selected cohort; `--llm-agents 0` uses MATSim replanning. MNL makes no model API calls; an enabled manager still requires a model service.
+`--policy mnl` controls route and departure-time choices for selected target trips. Use `--llm-agents all` for the selected cohort; `--llm-agents 0` uses MATSim replanning. MNL makes no model API calls; an enabled manager still requires a model service.
 
 ## Decisions and information
 
@@ -16,17 +16,19 @@ Informed travelers use the current toll announcement. Uninformed travelers use t
 
 ## Parameters and execution
 
-The default file `config/baselines/mnl-joint.example.json` contains **uncalibrated engineering examples**, not estimated population parameters. Override it with `--mnl-parameters` or PowerShell `-MnlParameters`. The manifest and `baseline-parameters.json` record effective parameters and input hashes.
+The default file `config/baselines/mnl-joint.example.json` contains **uncalibrated engineering examples**, not estimated population parameters. Override it with `--mnl-parameters`. The manifest and `baseline-parameters.json` record effective parameters and input hashes.
 
 Run a small diagnostic from the repository root:
 
-```powershell
-.\scripts\run\run_public_experiment.ps1 -Mode hybrid -Policy mnl -LlmAgents all `
-  -Demand 100 -SamplePersons 40 -Days 4 -Seed 268 `
-  -MnlChoiceSeed 268 -Output 'output/mnl-joint-smoke'
+```bash
+java -Xmx4g -jar agentic-mobility-0.3.0-SNAPSHOT.jar \
+  --config scenarios/SiouxFalls-public/config.xml \
+  --policy mnl --llm-agents all \
+  --demand 100 --sample-persons 40 --days 4 --seed 268 \
+  --mnl-choice-seed 268 --output output/mnl-joint-smoke
 ```
 
-This sample does not scale road capacity and is intended for debugging. For comparisons, document population, capacity scaling, input and candidate files, action space, information access, policy, seeds, and repeated runs. MNL choice seeds can be set independently with `--mnl-choice-seed` or `-MnlChoiceSeed`. Manager-enabled runs need a configured model service and sufficient request budget.
+This sample does not scale road capacity and is intended for debugging. For comparisons, document population, capacity scaling, input and candidate files, action space, information access, policy, seeds, and repeated runs. MNL choice seeds can be set independently with `--mnl-choice-seed`. Manager-enabled runs need a configured model service and sufficient request budget.
 
 Fixed-toll comparisons can use the same policy in both traveler conditions. A closed-loop manager may select different policies in response to each condition, so such comparisons describe complete systems.
 

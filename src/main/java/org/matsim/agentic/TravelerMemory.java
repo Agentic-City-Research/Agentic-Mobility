@@ -6,13 +6,20 @@ import java.util.*;
 public final class TravelerMemory {
     public record Experience(int day, String routeId, Double carSeconds, Double arrivalSeconds, Double lateSeconds,
                              boolean stuck, Double departureSeconds, Double doorSeconds, Double tollPaid,
-                             Double selectedDepartureSeconds, List<TravelerDecisionPolicy.TollObservation> tollObservations) {
+                             Double selectedDepartureSeconds, List<TravelerDecisionPolicy.TollObservation> tollObservations,
+                             Double preTrafficWaitSeconds) {
         public Experience {
             tollObservations = tollObservations == null ? List.of() : List.copyOf(tollObservations);
         }
         public Experience(int day, String routeId, Double carSeconds, Double arrivalSeconds, Double lateSeconds,
+                          boolean stuck, Double departureSeconds, Double doorSeconds, Double tollPaid,
+                          Double selectedDepartureSeconds, List<TravelerDecisionPolicy.TollObservation> tollObservations) {
+            this(day, routeId, carSeconds, arrivalSeconds, lateSeconds, stuck, departureSeconds, doorSeconds, tollPaid,
+                    selectedDepartureSeconds, tollObservations, null);
+        }
+        public Experience(int day, String routeId, Double carSeconds, Double arrivalSeconds, Double lateSeconds,
                           boolean stuck, Double departureSeconds, Double doorSeconds, Double tollPaid) {
-            this(day, routeId, carSeconds, arrivalSeconds, lateSeconds, stuck, departureSeconds, doorSeconds, tollPaid, null, List.of());
+            this(day, routeId, carSeconds, arrivalSeconds, lateSeconds, stuck, departureSeconds, doorSeconds, tollPaid, null, List.of(), null);
         }
         public Experience(int day, String routeId, Double carSeconds, Double arrivalSeconds, Double lateSeconds,
                           boolean stuck, Double departureSeconds, Double doorSeconds) {
@@ -23,6 +30,17 @@ public final class TravelerMemory {
         }
         public Experience(int day, String routeId, double carSeconds, Double arrivalSeconds, Double lateSeconds) {
             this(day, routeId, Double.valueOf(carSeconds), arrivalSeconds, lateSeconds, false);
+        }
+
+        /** Actual road travel inside the network (carSeconds minus entry waiting); throws on inconsistent times. */
+        public Double inNetworkSeconds() {
+            if (carSeconds == null || preTrafficWaitSeconds == null) return null;
+            if (!Double.isFinite(carSeconds) || !Double.isFinite(preTrafficWaitSeconds)
+                    || preTrafficWaitSeconds < 0 || preTrafficWaitSeconds > carSeconds + 1e-6) {
+                throw new IllegalStateException("Inconsistent car and entry waiting times: carSeconds="
+                        + carSeconds + ", preTrafficWaitSeconds=" + preTrafficWaitSeconds);
+            }
+            return Math.max(0.0, carSeconds - preTrafficWaitSeconds);
         }
     }
     public static final class RouteHistory {
@@ -37,7 +55,7 @@ public final class TravelerMemory {
     private final Map<String, RouteHistory> routes = new LinkedHashMap<>();
     // Lossless primitive storage avoids retaining five boxed Doubles and a record per
     // person/day in large 500-day populations. It is storage compression, not smoothing.
-    private static final int WIDTH = 8;
+    private static final int WIDTH = 9;
     private final List<List<TravelerDecisionPolicy.TollObservation>> receipts = new ArrayList<>();
     private long[] facts = new long[0];
     private int size;
@@ -65,8 +83,12 @@ public final class TravelerMemory {
             throw new IllegalArgumentException("Invalid car travel time");
         if (experience.tollPaid() != null && (!Double.isFinite(experience.tollPaid()) || experience.tollPaid() < 0))
             throw new IllegalArgumentException("Invalid actual toll payment");
-        for (Double t : Arrays.asList(experience.arrivalSeconds(), experience.lateSeconds(), experience.departureSeconds(), experience.doorSeconds(), experience.selectedDepartureSeconds()))
+        for (Double t : Arrays.asList(experience.arrivalSeconds(), experience.lateSeconds(), experience.departureSeconds(),
+                experience.doorSeconds(), experience.selectedDepartureSeconds(), experience.preTrafficWaitSeconds()))
             if (t != null && (!Double.isFinite(t) || t < 0)) throw new IllegalArgumentException("Invalid experience time");
+        if (experience.carSeconds() != null && experience.preTrafficWaitSeconds() != null
+                && experience.preTrafficWaitSeconds() > experience.carSeconds() + 1e-6)
+            throw new IllegalStateException("Inconsistent car and entry waiting times");
         var h = route(experience.routeId());
         if (experience.carSeconds() != null) {
             h.completed++;
@@ -81,7 +103,9 @@ public final class TravelerMemory {
         facts[offset + 1] = bits(experience.carSeconds()); facts[offset + 2] = bits(experience.arrivalSeconds());
         facts[offset + 3] = bits(experience.lateSeconds()); facts[offset + 4] = bits(experience.departureSeconds());
         facts[offset + 5] = bits(experience.doorSeconds()); facts[offset + 6] = bits(experience.tollPaid());
-        facts[offset + 7] = bits(experience.selectedDepartureSeconds()); receipts.add(experience.tollObservations()); size++;
+        facts[offset + 7] = bits(experience.selectedDepartureSeconds());
+        facts[offset + 8] = bits(experience.preTrafficWaitSeconds());
+        receipts.add(experience.tollObservations()); size++;
     }
     /** Complete per-trip facts, independent of the prompt window. */
     public List<Experience> all() { return java.util.stream.IntStream.range(0, size).mapToObj(this::experienceAt).toList(); }
@@ -113,7 +137,8 @@ public final class TravelerMemory {
         int offset = index * WIDTH; long meta = facts[offset];
         return new Experience((int)(meta >>> 32), routeIds.get((int)((meta & 0xffff_ffffL) >>> 1)),
                 value(facts[offset + 1]), value(facts[offset + 2]), value(facts[offset + 3]), (meta & 1) != 0,
-                value(facts[offset + 4]), value(facts[offset + 5]), value(facts[offset + 6]), value(facts[offset + 7]), receipts.get(index));
+                value(facts[offset + 4]), value(facts[offset + 5]), value(facts[offset + 6]), value(facts[offset + 7]),
+                receipts.get(index), value(facts[offset + 8]));
     }
     private static long bits(Double v) { return Double.doubleToRawLongBits(v == null ? Double.NaN : v); }
     private static Double value(long bits) {

@@ -27,7 +27,7 @@ class RoleModelRoutingTest {
             settings.llmConfig.apiKey = "qwen-test-key";
             var out = directory.resolve("separate");
             int exit = new CommandLine(settings).execute("--config", scenario().toString(), "--output", out.toString(),
-                    "--policy", "llm", "--llm-agents", "all", "--manager", "--days", "25", "--traveler-reflection-interval", "1", "--concurrency", "1",
+                    "--policy", "llm", "--llm-agents", "all", "--manager", "--manager-reflection-interval", "1", "--days", "25", "--traveler-reflection-interval", "1", "--concurrency", "1",
                     "--model", "qwen-fixture", "--base-url", qwen.url(), "--thinking", "omit",
                     "--response-format", "json_schema", "--generation-params", "{\"chat_template_kwargs\":{\"enable_thinking\":false}}",
                     "--manager-model", "deepseek-fixture", "--manager-base-url", manager.url(),
@@ -39,7 +39,8 @@ class RoleModelRoutingTest {
             for (var request : qwen.requests) {
                 assertEquals("qwen-fixture", request.get("model").asText());
                 assertEquals("json_schema", request.at("/response_format/type").asText());
-                assertEquals(1024, request.get("max_tokens").asInt());
+                boolean reflection = request.at("/response_format/json_schema/schema/properties").has("memory");
+                assertEquals(reflection ? 1024 : 512, request.get("max_tokens").asInt());
                 assertFalse(request.at("/chat_template_kwargs/enable_thinking").asBoolean(true));
                 assertFalse(request.has("thinking"));
             }
@@ -48,7 +49,8 @@ class RoleModelRoutingTest {
                 assertEquals("json_object", request.at("/response_format/type").asText());
                 assertEquals("disabled", request.at("/thinking/type").asText());
                 assertFalse(request.has("chat_template_kwargs"));
-                assertTrue(request.at("/messages/0/content").asText().contains("morning-json-object-v1"));
+                assertTrue(request.at("/messages/0/content").asText().contains(
+                        managerMemory(request) ? "morning-json-object-v1" : "morning-json-object-ordered-v2"));
                 assertEquals(managerMemory(request) ? 2048 : 8192, request.get("max_tokens").asInt());
             }
             assertTrue(qwen.authorization.stream().allMatch("Bearer qwen-test-key"::equals));
@@ -80,7 +82,7 @@ class RoleModelRoutingTest {
             var settings = settings(Map.of()); settings.llmConfig.apiKey = "legacy-key";
             var out = directory.resolve("legacy");
             assertEquals(0, new CommandLine(settings).execute("--config", scenario().toString(), "--output", out.toString(),
-                    "--policy", "llm", "--llm-agents", "all", "--manager", "--days", "1", "--traveler-reflection-interval", "1", "--concurrency", "1",
+                    "--policy", "llm", "--llm-agents", "all", "--manager", "--manager-reflection-interval", "1", "--days", "1", "--traveler-reflection-interval", "1", "--concurrency", "1",
                     "--model", "legacy-qwen", "--base-url", api.url(), "--thinking", "omit",
                     "--response-format", "json_schema", "--generation-params", "{\"chat_template_kwargs\":{\"enable_thinking\":false}}"));
             assertEquals(3, api.requests.size());
@@ -101,7 +103,7 @@ class RoleModelRoutingTest {
             var settings = settings(Map.of("AGENTIC_MANAGER_API_KEY", "only-manager-key"));
             settings.llmConfig.apiKey = null;
             assertEquals(0, new CommandLine(settings).execute("--config", scenario().toString(),
-                    "--output", directory.resolve("manager-only").toString(), "--manager", "--days", "1",
+                    "--output", directory.resolve("manager-only").toString(), "--manager", "--manager-reflection-interval", "1", "--days", "1",
                     "--base-url", "http://127.0.0.1:9/v1", "--manager-base-url", api.url(),
                     "--manager-model", "only-manager", "--manager-response-format", "json_object"));
             assertEquals(1, api.requests.size()); assertTrue(managerMemory(api.requests.getFirst()));

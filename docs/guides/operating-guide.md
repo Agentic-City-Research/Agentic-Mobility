@@ -7,7 +7,7 @@
 Run from the repository root after building the JAR. JVM options precede `-jar`. Experiment flags follow the JAR name.
 
 ```text
-java -Xmx8g -jar matsim-example-project-0.0.1-SNAPSHOT.jar --help
+java -Xmx8g -jar agentic-mobility-0.3.0-SNAPSHOT.jar --help
 ```
 
 | Task | Flags to set together |
@@ -447,10 +447,10 @@ Each run writes its results under the output directory reported in the terminal.
 
 The JSONL files are gzip-compressed; individual files depend on enabled roles and output settings. Compare intended decisions with executed trips before interpreting behavior. See [run records](../experiments/design-and-evaluation.md#run-records) for the complete output map.
 
-For final output checks, use [`verify_run_integrity.py`](../../scripts/analysis/verify_run_integrity.py). For QSim studies, keep actual plans and events alongside the lighter research logs.
+For final output checks, inspect `agentic/status.json` (`complete: true`, `integrityVerified: true`) and `agentic/integrity.json`. For QSim studies, keep actual plans and events alongside the lighter research logs.
 
 
 
 ### Replay saved traveler choices
 
-Use [`replay_morning_choices.ps1`](../../scripts/run/replay_morning_choices.ps1) and the [example model configuration](../../config/replay-models.example.json) for prompt-only comparisons. See [saved-context replay](../experiments/design-and-evaluation.md#saved-context-replay) for the interpretation.
+Invoke `org.matsim.agentic.DecisionReplayRunner` with the [example model configuration](../../config/replay-models.example.json) for prompt-only comparisons. See [saved-context replay](../experiments/design-and-evaluation.md#saved-context-replay) for the interpretation.

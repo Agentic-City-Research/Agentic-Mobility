@@ -4,7 +4,7 @@ import java.util.*;
 
 /** Deterministic public-input compression; full observations remain in the research archive. */
 final class ManagerCompactContext {
-    static final String VERSION = "morning-manager-compact-v6-entry-queues";
+    static final String VERSION = "morning-manager-compact-v7-episodes";
     static final int TOP_DELAY_LINKS = 20, TOP_FAILURE_LINKS = 10, TOP_DELAY_BINS = 20, TOP_FAILURE_BINS = 10;
     static final List<String> NETWORK_COLUMNS = List.of("linkId", "fromNode", "toNode", "lengthType", "roadType");
     static final List<String> ROAD_TYPE_COLUMNS = List.of("freeSpeedMetersPerSecond", "numberOfLanes", "rawCapacity");
@@ -25,6 +25,7 @@ final class ManagerCompactContext {
                 "currentPolicyId", "currentPolicyVersion", "currentPolicy", "currentPolicyFingerprint",
                 "managerMemory", "managerMemoryMetadata", "previousDecision", "pricingControls", "managerProfile"))
             result.put(key, full.get(key));
+        if (full.containsKey("policyExperience")) result.put("policyExperience", full.get("policyExperience"));
         result.put("inputProjectionVersion", VERSION);
         result.put("publicEnvironment", shortEnvironment((Map<String, Object>) full.get("publicEnvironment")));
         network(result, full);
@@ -138,7 +139,7 @@ final class ManagerCompactContext {
         return dailyMeans;
     }
 
-    private static Number round(double value, int scale) {
+    static Number round(double value, int scale) {
         if (!Double.isFinite(value)) return value;
         double factor = Math.pow(10, scale);
         double rounded = Math.round(value * factor) / factor;
@@ -153,7 +154,11 @@ final class ManagerCompactContext {
 
     private static Map<String, Object> feedback(Map<String, Object> full) {
         var result = new LinkedHashMap<>(full);
-        result.put("freePeriodReference", statistics((Map<String, Object>) full.get("freePeriodReference")));
+        var freeRef = statistics((Map<String, Object>) full.get("freePeriodReference"));
+        if (freeRef != null && full.containsKey("episodeSummary")) {
+            freeRef.put("periodRole", "initial_warmup_days_0_to_19_transient");
+        }
+        result.put("freePeriodReference", freeRef);
         var periods = new ArrayList<Map<String, Object>>();
         for (var source : (List<Map<String, Object>>) full.get("policyPeriods")) {
             var row = new LinkedHashMap<>(source);

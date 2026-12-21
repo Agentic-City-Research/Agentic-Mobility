@@ -16,11 +16,11 @@ The manuscript's canonical PDF figures and source diagrams are not included in t
 
 The [100-day aggregate exports](../experiments/archives/seed268-paper/README.md#data-files) supply the unsmoothed daily outcomes and behavior measures. Full individual records remain in the external run archive; selected case excerpts are documented separately in the data inventory. The extra information-group route-use display requires its own group-specific source records beyond these outcome/behavior columns. Pre-pricing differences prevent interpreting Joint–Traveler contrasts as an isolated manager effect, and people sharing a run are not independent simulation replications.
 
-## Simulation videos
+## Simulation animations
 
-As documented in the [project overview](../../README.md#experiments), the videos compare MATSim, LLM Traveler, and LLM Traveler + Manager using the same 500 sampled travelers from the population of 16,822. [Day1.gif](figures/Day1.gif), [Day50.gif](figures/Day50.gif), and [Day100.gif](figures/Day100.gif) show simulation Days 1, 51, and 100, respectively. The source filenames and embedded labels retain their original conventions; log days are zero-based.
+[seed4711_day100_am_comparison.gif](figures/seed4711_day100_am_comparison.gif) is a programmatic morning-peak (`06:00–09:30`) replay on simulation Day 100 (Seed 4711, 10% Sioux Falls sample) comparing **LLM Traveler (No Toll)** and **LLM + Manager (5 tolled links @ 1.0)** directly from full MATSim QSim link traversal and entry-queue events, paired with synchronized instantaneous congestion load and cumulative AM link delay (`−10.9%`).
 
-These videos visualize a subset of travelers. Quantitative results use the full population or fixed target/work cohort appropriate to each measure; the animations do not replace completed-run execution audits.
+Quantitative results across full runs use the complete population or target/work cohort logs appropriate to each measure; animations complement rather than replace completed-run execution audits.
 
 ## Reproduction checklist
 

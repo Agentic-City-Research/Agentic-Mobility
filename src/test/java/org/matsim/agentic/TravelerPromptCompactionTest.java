@@ -167,7 +167,7 @@ class TravelerPromptCompactionTest {
             }
             grid.add(new TravelerDecisionPolicy.DepartureOption(departure, options));
         }
-        var exp = new TravelerMemory.Experience(19, "c0", 8200.0, 35761.0, 3361.0, false, 25955.0, 9806.0, 0.0, 25955.0, List.of());
+        var exp = new TravelerMemory.Experience(19, "c0", 8200.0, 35761.0, 3361.0, false, 25955.0, 9806.0, 0.0, 25955.0, List.of(), 4500.0);
         var v15Schedule = new LinkedHashMap<String, Object>();
         v15Schedule.put(TravelerPromptRenderer.DESTINATION_OPENING, 28800.0);
         v15Schedule.put(TravelerPromptRenderer.SHARED_TOLL_OBSERVATIONS, true);
@@ -184,22 +184,30 @@ class TravelerPromptCompactionTest {
         assertEquals(TravelerPromptRenderer.READABLE_DEPARTURES_VERSION, TravelerPromptRenderer.version(v17Ctx));
         String v15Prompt = renderer.render(v15Ctx);
         String v17Prompt = renderer.render(v17Ctx);
-        assertTrue(v17Prompt.length() < v15Prompt.length() * 0.85,
-                "Expected >=15% character compaction, got v17=" + v17Prompt.length() + " vs v15=" + v15Prompt.length());
+        assertTrue(v17Prompt.length() < v15Prompt.length() * 0.88,
+                "Expected >=12% character compaction, got v20=" + v17Prompt.length() + " vs v15=" + v15Prompt.length());
         assertTrue(v17Prompt.contains("Allowed departureSeconds: [22995.0,23895.0,24795.0,25695.0,26595.0,27495.0]."));
         assertTrue(v17Prompt.contains("Departure shifts from planned (min): [-60,-45,-30,-15,0,15]."));
-        assertTrue(v17Prompt.contains("[\"c0\",4683,1.87]"));
+        assertTrue(v17Prompt.contains("[\"c0\",4683,5.6,1.87]"));
         assertTrue(v17Prompt.contains("[22995,\"06:23\",-60,\"c0\","));
-        assertTrue(v17Prompt.contains("Yesterday (day 19): route"));
-        assertTrue(v17Prompt.contains("arrived 09:56:01 (LATE +56m), door 163m"));
-        assertTrue(v17Prompt.contains("Estimated toll: 0 for all rows."));
+        assertTrue(v17Prompt.contains("Yesterday (day 19): route c0"));
+        assertTrue(v17Prompt.contains("door 163.4m (entryWait 75m, inNetwork 61.7m), arrived 09:56:01 (margin -56m), congestion toll 0."));
+        assertTrue(v17Prompt.contains("Estimated congestion toll: 0 for all rows; totalMonetaryCost equals baseDistanceCost in ROUTE ATTRIBUTES."));
         assertTrue(v17Prompt.contains("Latest forecast day (all rows): 19."));
         assertTrue(v17Prompt.contains("Navigation coverage (all rows): exact observed wait and all road segments."));
         assertTrue(v17Prompt.contains("All recent experiences completed normally (unfinished=false, stuck=false)."));
+        assertTrue(v17Prompt.contains("inNetwork_m"));
+        assertTrue(v17Prompt.contains("entryWait_m"));
+        assertTrue(v17Prompt.contains("door_m"));
+        assertTrue(v17Prompt.contains("estWaitOpen_m"));
+        assertFalse(v17Prompt.contains("\"estimatedToll\""));
+        assertFalse(v17Prompt.contains("\"totalMonetaryCost\""));
         var rows = tableRows(v17Prompt, "JOINT TIME AND ROUTE OPTIONS");
         assertEquals(24, rows.size());
-        assertEquals(11, rows.getFirst().size());
-        assertEquals(1.87, rows.getFirst().get(7).asDouble(), 1e-9);
+        assertEquals(10, rows.getFirst().size());
+        assertEquals(6.3, rows.getFirst().get(4).asDouble(), 1e-9);   // inNetwork_m (378.27s)
+        assertEquals(0.0, rows.getFirst().get(5).asDouble(), 1e-9);   // entryWait_m (2.56s)
+        assertEquals(21.2, rows.getFirst().get(6).asDouble(), 1e-9);  // door_m (1273.09s)
         int lateCol = JointChoiceTestSupport.tableColumnIndex(v17Prompt, "JOINT TIME AND ROUTE OPTIONS", "estLate_m");
         assertEquals(0.0, rows.getFirst().get(lateCol).asDouble());
         var lastAction = grid.getLast().routes().getLast();
@@ -209,9 +217,12 @@ class TravelerPromptCompactionTest {
         var earlierDeadlineRows = tableRows(renderer.render(earlierDeadline), "JOINT TIME AND ROUTE OPTIONS");
         assertEquals(15.0, earlierDeadlineRows.getLast().get(lateCol).asDouble());
         var lastExperience = tableRows(v17Prompt, "YOUR MOST RECENT PERSONAL EXPERIENCES").getFirst();
-        assertEquals(10, lastExperience.size());
-        assertEquals("09:56:01", lastExperience.get(8).asText());
-        assertEquals("LATE +56m", lastExperience.get(9).asText());
+        assertEquals(11, lastExperience.size());
+        assertEquals(75.0, lastExperience.get(6).asDouble(), 1e-9);   // entryWait_m (4500s)
+        assertEquals(61.7, lastExperience.get(7).asDouble(), 1e-9);   // inNetwork_m (3700s)
+        assertEquals(163.4, lastExperience.get(8).asDouble(), 1e-9);  // door_m (9806s)
+        assertEquals("09:56:01", lastExperience.get(9).asText());
+        assertEquals(-56.0, lastExperience.get(10).asDouble(), 1e-9); // margin_m (-3361s)
 
         // Non-zero tiny toll & fallback navigation must stay visible and never round positive fee to 0.
         var pricedOpt = new TravelerDecisionPolicy.Option("c0", List.of("start", "end"), 100, 26700, 500, 1.004,
@@ -223,10 +234,14 @@ class TravelerPromptCompactionTest {
         var pricedCtx = new TravelerDecisionPolicy.Context(20, "p/0", "p", "home", "work", 26595.0, null,
                 Map.of(), v17Schedule, List.of(pricedOpt), List.of(), null, "", null, info, pricedGrid);
         String pricedPrompt = renderer.render(pricedCtx);
-        assertTrue(pricedPrompt.contains("[\"c0\",500,1]"));
+        assertTrue(pricedPrompt.contains("[\"c0\",500,1.7,1]"));
         var pricedRow = tableRows(pricedPrompt, "JOINT TIME AND ROUTE OPTIONS").getFirst();
-        assertEquals(0.004, pricedRow.get(7).asDouble(), 1e-9); // estToll preserved
-        assertEquals("f,f1", pricedRow.get(9).asText());       // navCov preserved
+        int tollCol = JointChoiceTestSupport.tableColumnIndex(pricedPrompt, "JOINT TIME AND ROUTE OPTIONS", "estimatedToll");
+        int totalCol = JointChoiceTestSupport.tableColumnIndex(pricedPrompt, "JOINT TIME AND ROUTE OPTIONS", "totalMonetaryCost");
+        int navCol = JointChoiceTestSupport.tableColumnIndex(pricedPrompt, "JOINT TIME AND ROUTE OPTIONS", "navCov");
+        assertEquals(0.004, pricedRow.get(tollCol).asDouble(), 1e-9);
+        assertEquals(1.0, pricedRow.get(totalCol).asDouble(), 1e-9);
+        assertEquals("f,f1", pricedRow.get(navCol).asText());
         assertFalse(pricedPrompt.contains("\"estLate_m\""));   // null deadline column omitted from columns header
 
         // Verify CLI opt-out flag switches version cleanly.
@@ -236,6 +251,73 @@ class TravelerPromptCompactionTest {
         var defaultExp = new AgenticMobilityRunner();
         new picocli.CommandLine(defaultExp).parseArgs("--policy", "llm", "--llm-agents", "1");
         assertEquals(TravelerPromptRenderer.READABLE_DEPARTURES_VERSION, defaultExp.travelerPromptVersion());
+    }
+
+    @Test void compactUninformedFoldsAllLinksAndZeroObservationsWithoutLeakingCurrentTolls() {
+        var zeroObs1 = new TravelerDecisionPolicy.TollObservation(18, "l1", 25200, 0.0);
+        var zeroObs2 = new TravelerDecisionPolicy.TollObservation(19, "l2", 25300, 0.0);
+        var paidObs = new TravelerDecisionPolicy.TollObservation(19, "l3", 25400, 2.5);
+        var info = new TravelerDecisionPolicy.Information("uninformed", false, true, 3600, List.of(zeroObs1, zeroObs2, paidObs));
+
+        // c0: all links unobserved -> unknownRoads="all_links"
+        var c0Pricing = new TravelerDecisionPolicy.PricingKnowledge("uninformed", "personal_history_zero_prior",
+                1.0, 0.0, List.of("a1", "a2", "a3"), List.of(), List.of());
+        var c0 = new TravelerDecisionPolicy.Option("c0", List.of("a1", "a2", "a3"), 180, 25380, 1000, 1.0,
+                HistoricalNavigationEta.HISTORICAL, 0, 0, 19, null, 0.0, null, 0, c0Pricing,
+                new TravelerDecisionPolicy.NavigationEta(0, 180, 150, "exact", 0, 0));
+
+        // c1: all links observed at zero toll -> zeroObservedRoads="2/2 (latest d19)", no paid observation table rows
+        var c1Pricing = new TravelerDecisionPolicy.PricingKnowledge("uninformed", "personal_history_zero_prior",
+                1.5, 0.0, List.of(), List.of(zeroObs1, zeroObs2), List.of());
+        var c1 = new TravelerDecisionPolicy.Option("c1", List.of("l1", "l2"), 200, 25400, 1500, 1.5,
+                HistoricalNavigationEta.HISTORICAL, 1, 1, 19, 19, 0.0, null, 0, c1Pricing,
+                new TravelerDecisionPolicy.NavigationEta(0, 200, 160, "exact", 0, 0));
+
+        var schedule = new LinkedHashMap<String, Object>();
+        schedule.put(TravelerPromptRenderer.DESTINATION_OPENING, 28800.0);
+        schedule.put(TravelerPromptRenderer.SHARED_TOLL_OBSERVATIONS, true);
+        schedule.put(TravelerPromptRenderer.COMPACT_TABLES, true);
+        var grid = List.of(new TravelerDecisionPolicy.DepartureOption(25200.0, List.of(c0, c1)));
+        var zeroCtx = new TravelerDecisionPolicy.Context(20, "p/0", "p", "home", "work", 25200.0, 32400.0,
+                Map.of(), schedule, List.of(c0, c1), List.of(), null, "", null, info, grid);
+
+        String zeroPrompt = new TravelerPromptRenderer().render(zeroCtx);
+        assertTrue(zeroPrompt.contains("Current toll: unknown."));
+        assertTrue(zeroPrompt.contains("unobserved entries use an uncertain zero default."));
+        assertFalse(zeroPrompt.contains("YOUR OWN PAID TOLL OBSERVATIONS BEFORE TODAY"));
+        assertFalse(zeroPrompt.contains("\"a1\""));
+        assertFalse(zeroPrompt.contains("\"l1\""));
+        var details = tableRows(zeroPrompt, "VISIBLE ROUTE COST DETAILS");
+        assertEquals(2, details.size());
+        int unkCol = JointChoiceTestSupport.tableColumnIndex(zeroPrompt, "VISIBLE ROUTE COST DETAILS", "unknownRoads");
+        int zeroCol = JointChoiceTestSupport.tableColumnIndex(zeroPrompt, "VISIBLE ROUTE COST DETAILS", "zeroObservedRoads");
+        assertEquals("all_links", details.get(0).get(unkCol).asText());
+        assertTrue(details.get(0).get(zeroCol).isNull());
+        assertEquals(0, details.get(1).get(unkCol).asInt());
+        assertEquals("2/2 (latest d19)", details.get(1).get(zeroCol).asText());
+
+        // c2: partial observations with one positive paid toll and one unobserved link -> paid table + exact remaining unknown link preserved
+        var c2Pricing = new TravelerDecisionPolicy.PricingKnowledge("uninformed", "personal_history_zero_prior",
+                1.5, 2.5, List.of("l4"), List.of(zeroObs1, paidObs), List.of());
+        var c2 = new TravelerDecisionPolicy.Option("c2", List.of("l1", "l3", "l4"), 200, 25400, 1500, 4.0,
+                HistoricalNavigationEta.HISTORICAL, 1, 1, 19, 19, 2.5, null, 0, c2Pricing,
+                new TravelerDecisionPolicy.NavigationEta(0, 200, 160, "exact", 0, 0));
+        var paidGrid = List.of(new TravelerDecisionPolicy.DepartureOption(25200.0, List.of(c0, c2)));
+        var paidCtx = new TravelerDecisionPolicy.Context(20, "p/0", "p", "home", "work", 25200.0, 32400.0,
+                Map.of(), schedule, List.of(c0, c2), List.of(), null, "", null, info, paidGrid);
+        String paidPrompt = new TravelerPromptRenderer().render(paidCtx);
+        assertTrue(paidPrompt.contains("YOUR OWN PAID TOLL OBSERVATIONS BEFORE TODAY"));
+        var paidObsRows = tableRows(paidPrompt, "YOUR OWN PAID TOLL OBSERVATIONS BEFORE TODAY");
+        assertEquals(1, paidObsRows.size());
+        assertEquals("l3", paidObsRows.getFirst().get(2).asText());
+        assertEquals(2.5, paidObsRows.getFirst().get(4).asDouble(), 1e-9);
+        var paidDetails = tableRows(paidPrompt, "VISIBLE ROUTE COST DETAILS");
+        int paidUnkCol = JointChoiceTestSupport.tableColumnIndex(paidPrompt, "VISIBLE ROUTE COST DETAILS", "unknownRoads");
+        int paidIdCol = JointChoiceTestSupport.tableColumnIndex(paidPrompt, "VISIBLE ROUTE COST DETAILS", "paidObservationIds");
+        assertEquals("1/3", paidDetails.get(1).get(paidUnkCol).asText());
+        assertEquals(0, paidDetails.get(1).get(paidIdCol).get(0).asInt());
+        assertTrue(paidPrompt.contains("\"estimatedToll\""));
+        assertTrue(paidPrompt.contains("\"totalMonetaryCost\""));
     }
 
     @Test void hiddenPricesRemainNullAndExactLongTermKnowledgeDoesNotLeak() {
@@ -254,9 +336,10 @@ class TravelerPromptCompactionTest {
         String x=TravelerMemoryReflector.render(a),y=TravelerMemoryReflector.render(b);
         assertEquals(x.substring(0,x.indexOf("REFLECT AFTER SIMULATION DAY")),y.substring(0,y.indexOf("REFLECT AFTER SIMULATION DAY")));
         assertEquals(10,tableRows(x,"RECENT ACTUAL EXPERIENCES").getFirst().get(0).asInt());
-        assertEquals(2,tableRows(x,"RECENT ACTUAL EXPERIENCES").getFirst().get(11).size());
+        int payCol = JointChoiceTestSupport.tableColumnIndex(x, "RECENT ACTUAL EXPERIENCES", "paymentRows");
+        assertEquals(2,tableRows(x,"RECENT ACTUAL EXPERIENCES").getFirst().get(payCol).size());
         assertFalse(x.contains("pricing-v")); assertFalse(x.contains("SECRET_CURRENT_ROAD"));
-        assertEquals(240,TravelerMemoryReflector.TARGET_CHARACTERS); assertEquals(500,TravelerMemoryReflector.MAX_CHARACTERS);
+        assertEquals(350,TravelerMemoryReflector.TARGET_CHARACTERS); assertEquals(500,TravelerMemoryReflector.MAX_CHARACTERS);
         assertEquals(5,TravelerMemoryReflector.RECENT_EXPERIENCE_LIMIT);
     }
 
@@ -270,6 +353,58 @@ class TravelerPromptCompactionTest {
         assertEquals(1234.56789,tableRows(user,"ORIGINAL PLAN REFERENCE ESTIMATES").getFirst().get(2).asDouble());
         assertEquals(6,tableRows(user,"JOINT TIME AND ROUTE OPTIONS").size());
         assertEquals(List.of("c0","c1"),JointChoiceTestSupport.routeIds(user));
+    }
+
+    @Test void promptTemplatesResolvePlaceholdersAndDistinguishJointRole() {
+        var renderer = new TravelerPromptRenderer();
+        String routeOnly = renderer.system(200, false);
+        assertTrue(routeOnly.contains("You are the individual traveler described below, choosing a route for your own trip."));
+        assertFalse(routeOnly.contains("{{"));
+        assertFalse(routeOnly.contains("}}"));
+
+        String jointBase = renderer.system(200, true);
+        assertTrue(jointBase.contains("You are the individual traveler described below, choosing a departure time and route for your own trip."));
+        assertFalse(jointBase.contains("choosing a route for your own trip."));
+        assertFalse(jointBase.contains("{{"));
+
+        var baseCtx = context(10, true);
+        var info = new TravelerDecisionPolicy.Information("informed", true, true, 3600, List.of());
+        var schedule = new LinkedHashMap<String, Object>();
+        schedule.put(TravelerPromptRenderer.DESTINATION_OPENING, 28800.0);
+        schedule.put(TravelerPromptRenderer.SHARED_TOLL_OBSERVATIONS, true);
+        schedule.put(TravelerPromptRenderer.COMPACT_TABLES, true);
+        schedule.put(TravelerPromptRenderer.SCHEDULE_GUIDANCE, "friction");
+        var v18Ctx = new TravelerDecisionPolicy.Context(10, baseCtx.tripId(), baseCtx.personId(),
+                baseCtx.originPurpose(), baseCtx.destinationPurpose(), baseCtx.plannedDepartureSeconds(),
+                baseCtx.latestArrivalSeconds(), baseCtx.personAttributes(), schedule,
+                baseCtx.candidates(), baseCtx.history(), baseCtx.profile(), baseCtx.memorySummary(),
+                baseCtx.memorySummaryDay(), info, baseCtx.departureOptions());
+        String jointCompact = renderer.system(200, v18Ctx);
+        assertTrue(jointCompact.contains("You are the individual traveler described below, choosing a departure time and route for your own trip."));
+        assertTrue(jointCompact.contains("Your previous choices are experiences, not commitments."));
+        assertTrue(jointCompact.contains("Use the exact numeric departure_s in your answer."));
+        assertTrue(jointCompact.contains("Changing your usual departure time may disrupt your daily routine."));
+        assertFalse(jointCompact.contains("{{"));
+
+        assertThrows(IllegalStateException.class,
+                () -> PromptTemplates.replaceRequired("plain text", "{{missing}}", "value"));
+        assertThrows(IllegalStateException.class,
+                () -> PromptTemplates.requireNoPlaceholders("still has {{leftover}}"));
+
+        String reflection1 = TravelerMemoryReflector.systemForInterval(1, 500, false);
+        assertTrue(reflection1.contains("using the last day of actual executed experiences"));
+        assertTrue(reflection1.contains("merely retelling the 1-day log."));
+        assertTrue(reflection1.contains("retain, revise or discard earlier beliefs"));
+        assertTrue(reflection1.contains("All lasting information, including remembered charging roads and payments, shares this one summary budget."));
+        assertTrue(reflection1.contains("Aim for at most 350 Unicode characters."));
+        assertFalse(reflection1.contains("{{"));
+
+        String reflection5Ledger = TravelerMemoryReflector.systemForInterval(5, 300, true);
+        assertTrue(reflection5Ledger.contains("using the last 5 days of actual executed experiences"));
+        assertTrue(reflection5Ledger.contains("merely retelling the 5-day log."));
+        assertTrue(reflection5Ledger.contains("Personal notes share one summary budget; the supplied ledger separately records past trip outcomes."));
+        assertTrue(reflection5Ledger.contains("Aim for at most 300 Unicode characters."));
+        assertFalse(reflection5Ledger.contains("{{"));
     }
 
     private static TravelerMemoryReflector.Context reflection(int day) {

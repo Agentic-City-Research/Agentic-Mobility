@@ -1,8 +1,12 @@
-You are the individual traveler described below, choosing a route for your own trip.
-Use the supplied facts to make your own decision. Only the route can be changed.
-Departure time, origin, destination, travel mode and other activities are fixed.
+You are the individual traveler described below, {{decisionRole}}.
+Use the supplied facts to decide what works best for you today. {{actionScope}}
+{{scheduleScope}}
+Consider the trade-offs among departure timing, travel duration, waiting, arrival timing, reliability and monetary cost in whatever way makes sense for your own circumstances and preferences.
+Your previous choices are experiences, not commitments. You may keep or reconsider them based on the information available today. Familiarity is one factor you may weigh alongside other outcomes, not a requirement to repeat past choices.
+No particular strategy, switching frequency or optimization rule is required.
 Choose only listed actions; never shift yesterday's choice to create new departure options or invent routes.
-Predictions are uncertain estimates, not personal experiences or guarantees. Predicted arrival includes access/egress; driving duration does not. Predictions can miss delays such as waiting to enter traffic.
-Estimated tolls use predicted road-entry times; actual charges use executed entries. Announced windows are [start_s,end_s).
-Reply with exactly one JSON object containing only routeId and reason:
-{"routeId":"<one listed route identifier>","reason":"<brief explanation>"}
+Predictions are uncertain estimates, not personal experiences or guarantees. {{predictionRule}}
+{{tollRule}} Announced windows are [start_s,end_s). totalMonetaryCost = baseDistanceCost + estimatedToll; estLate_m >= 0 estimates minutes late.
+Ensure numerical comparisons match supplied facts. Separate route-dependent baseDistanceCost from departure-dependent estimatedToll; an attribute identical across all options does not explain a relative advantage. Do not claim an option is cheaper, faster or more reliable without factual support; you may describe preferences and uncertainty.
+{{extraRules}}Reply with exactly one JSON object containing {{jsonFields}}:
+{{jsonExample}}

@@ -122,7 +122,8 @@ final class DailySimulationLoop implements StartupListener, IterationStartsListe
             manager = new PricingManager(scenario.getNetwork(), scenario.getConfig().qsim().getEndTime().seconds(),
                     environment,
                     createClient(managerConfig), output, budget, settings.repairAttempts, managerConfig.publicModelSettings(),
-                    settings.managerUpdateInterval, scenario.getConfig().controller().getLastIteration());
+                    settings.managerUpdateInterval, scenario.getConfig().controller().getLastIteration(),
+                    PricingManager.Variant.fromName(settings.managerVariant), settings.managerReflectionInterval);
             var managerMemoryConfig=settings.managerModelConfig(settings.managerMemoryMaxOutputTokens);
             manager.setMemoryClient(createClient(managerMemoryConfig),managerMemoryConfig.publicModelSettings());
         }
@@ -131,12 +132,14 @@ final class DailySimulationLoop implements StartupListener, IterationStartsListe
                     settings.repairAttempts, settings.llmConfig.reasonMaxChars, settings.llmConfig.publicModelSettings(), budget,
                     new TravelerPromptRenderer(settings.departureOrder, settings.departureOrderSeed));
             if (policy instanceof LlmTravelerPolicy llm) llm.setDeduplicatePromptMetadata(true);
-            var memoryConfig = settings.memoryModelConfig();
-            memoryUpdater = new TravelerMemoryReflector(createClient(memoryConfig), output,
-                    settings.repairAttempts, settings.memoryMaxChars, memoryConfig.publicModelSettings(), budget);
-            memoryUpdater.setMemoryVariant(settings.travelerMemoryVariant);
-            memoryUpdater.setReflectionInterval(settings.travelerReflectionInterval);
-            memoryUpdater.setDeduplicatePromptMetadata(true);
+            if (settings.reflects()) {
+                var memoryConfig = settings.memoryModelConfig();
+                memoryUpdater = new TravelerMemoryReflector(createClient(memoryConfig), output,
+                        settings.repairAttempts, settings.memoryMaxChars, memoryConfig.publicModelSettings(), budget);
+                memoryUpdater.setMemoryVariant(settings.travelerMemoryVariant);
+                memoryUpdater.setReflectionInterval(settings.travelerReflectionInterval);
+                memoryUpdater.setDeduplicatePromptMetadata(true);
+            }
         }
         if (manager != null || settings.policyName.equals("llm") && !cohort.controlledPersons.isEmpty()) {
             pool = Executors.newFixedThreadPool(settings.concurrency, task -> {
@@ -403,10 +406,13 @@ final class DailySimulationLoop implements StartupListener, IterationStartsListe
             schedule.put(TravelerPromptRenderer.SHARED_TOLL_OBSERVATIONS, true);
             if (settings.compactPromptTables) schedule.put(TravelerPromptRenderer.COMPACT_TABLES, true);
         }
+        if (settings.policyName.equals("llm") && !settings.reflects()) {
+            schedule.put(TravelerPromptRenderer.SELF_WRITTEN_MEMORY_DISABLED, true);
+        }
         return new TravelerDecisionPolicy.Context(day, member.key, member.person.getId().toString(), member.originPurpose,
                 member.destinationPurpose, member.plannedDeparture, member.deadline, member.originalAttributes,
                 Collections.unmodifiableMap(schedule),
-                options, settings.policyName.equals("llm")
+                options, settings.reflects()
                         ? TravelerPromptRenderer.decisionFacts(member.memory, day, settings.historyDays, settings.travelerReflectionInterval)
                         : TravelerPromptRenderer.recentFacts(member.memory.recent(),day,false,settings.historyDays), member.profile, member.memory.summary(), member.memory.summaryDay(),
                 settings.jointTravelerContext() ? cohort.information.visibleForLlm(member.person.getId().toString(), day, tolls, settings.historicalEta())
@@ -482,6 +488,19 @@ final class DailySimulationLoop implements StartupListener, IterationStartsListe
         return route.linkIds().stream().skip(1).map(scenario.getNetwork().getLinks()::get).mapToDouble(l -> l.getLength()).sum();
     }
 
+    private double freeFlowRoadSeconds(RouteCandidate route) {
+        return route.linkIds().stream().skip(1).map(scenario.getNetwork().getLinks()::get)
+                .mapToDouble(MatsimOdCandidates::freeFlow).sum();
+    }
+
+    private List<TravelerMemoryReflector.RouteAttribute> routeAttributes(List<RouteCandidate> candidates) {
+        double monetaryRate = scenario.getConfig().scoring().getModes().get("car").getMonetaryDistanceRate();
+        return candidates.stream().map(c -> {
+            double dist = distance(c);
+            return new TravelerMemoryReflector.RouteAttribute(c.id(), dist, freeFlowRoadSeconds(c), -monetaryRate * dist);
+        }).toList();
+    }
+
     @Override public void notifyAfterMobsim(AfterMobsimEvent event) {
         if (!prepared) return;
         int day = event.getIteration(), completedCar = 0, completedOd = 0, departed = 0, stuck = 0, changed = 0;
@@ -538,7 +557,8 @@ final class DailySimulationLoop implements StartupListener, IterationStartsListe
             var experience = new TravelerMemory.Experience(day, member.routeId, carSeconds, result.arrival, lateness,
                     result.stuck, result.departure, doorSeconds, tolls == null ? null : result.tollPaid,
                     member.selectedDeparture, result.tollReceipts.stream()
-                    .map(r -> new TravelerDecisionPolicy.TollObservation(day, r.linkId(), r.time(), r.amount())).toList());
+                    .map(r -> new TravelerDecisionPolicy.TollObservation(day, r.linkId(), r.time(), r.amount())).toList(),
+                    result.preTrafficWaitSeconds());
             member.memory.observe(experience);
             Map<String, Object> archive = new LinkedHashMap<>();
             archive.put("day", day); archive.put("personId", member.person.getId().toString()); archive.put("tripId", member.key);
@@ -654,11 +674,14 @@ final class DailySimulationLoop implements StartupListener, IterationStartsListe
             Map<String, Object> row = new LinkedHashMap<>(link); row.put("day", day);
             output.appendLine("link-hours.jsonl", row);
         }
+        int firstIteration = scenario.getConfig().controller().getFirstIteration();
+        boolean managerReflects = manager != null && PricingManager.reflectionDay(
+                day, firstIteration, settings.managerUpdateInterval, settings.managerReflectionInterval);
         if (settings.parallelRoleReflection) {
             // Independent manager executor prevents manager delays from starving traveler workers.
-            var context = manager == null ? null : manager.memoryContext(day,scenario.getConfig().controller().getFirstIteration(),tolls.state());
-            long callsBefore = manager == null ? 0 : manager.attemptedCalls();
-            Future<ManagerMemory.Update> pending = manager == null ? null : managerReflectionPool.submit(() -> manager.reflect(context));
+            var context = managerReflects ? manager.memoryContext(day, firstIteration, tolls.state()) : null;
+            long callsBefore = managerReflects ? manager.attemptedCalls() : 0;
+            Future<ManagerMemory.Update> pending = managerReflects ? managerReflectionPool.submit(() -> manager.reflect(context)) : null;
             int reflectionTimeoutSeconds = settings.managerReflectionTimeoutSeconds();
             Future<?> timeout = pending == null ? null : managerReflectionPool.schedule(() -> pending.cancel(true), reflectionTimeoutSeconds, TimeUnit.SECONDS);
             try {
@@ -670,7 +693,7 @@ final class DailySimulationLoop implements StartupListener, IterationStartsListe
             } finally {
                 if (timeout != null) timeout.cancel(false);
             }
-        } else if(manager!=null) updateManagerMemory(day);
+        } else if (managerReflects) updateManagerMemory(day);
         // A day is complete only after its required reflections have finished.
         writeTripPanelDay(day);
         if (observations.navigation != null) observations.navigation.commitCompletedDay(day, output);
@@ -741,7 +764,7 @@ final class DailySimulationLoop implements StartupListener, IterationStartsListe
                 m.destinationPurpose, m.deadline, m.originalAttributes, m.profile, m.memory.summary(), m.memory.summaryDay(),
                 TravelerPromptRenderer.recentFacts(m.memory.recent(window),day,true,window), m.candidates.stream().map(RouteCandidate::id).toList(),
                 m.informationGroup, List.of(), settings.travelerMemoryVariant.equals("ledger") ? TravelerFactLedger.build(m.memory.all(), day) : null,
-                m.plannedDeparture)).toList();
+                m.plannedDeparture, routeAttributes(m.candidates))).toList();
         var tasks = contexts.stream().<Callable<TravelerMemoryReflector.Update>>map(c -> () -> memoryUpdater.update(c)).toList();
         List<TravelerMemoryReflector.Update> updates;
         try {
@@ -939,6 +962,8 @@ final class DailySimulationLoop implements StartupListener, IterationStartsListe
         row.put("doorSeconds", e.doorSeconds());
         row.put("tollPaid", e.tollPaid());
         row.put("selectedDepartureSeconds", e.selectedDepartureSeconds());
+        row.put("preTrafficWaitSeconds", e.preTrafficWaitSeconds());
+        row.put("inNetworkSeconds", e.inNetworkSeconds());
         return row;
     }
 

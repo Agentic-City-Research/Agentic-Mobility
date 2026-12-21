@@ -21,8 +21,8 @@ For experiment proposals, separate planned work from completed results. When sha
 
 ## Current implementation
 
-- `MorningExperiment` runs the full-day scenario with optional traveler choices and manager pricing.
-- `MorningReplay` evaluates saved traveler contexts without rerunning traffic.
+- `AgenticMobilityRunner` (alias `MorningExperiment`) runs the full-day scenario with optional traveler choices and manager pricing.
+- `DecisionReplayRunner` (alias `MorningReplay`) evaluates saved traveler contexts without rerunning traffic.
 - [`src/main/java/org/matsim/agentic/`](src/main/java/org/matsim/agentic/) contains the implementation and shared model client.
 - [`src/test/java/org/matsim/agentic/`](src/test/java/org/matsim/agentic/) contains regression checks and their helpers.
 - [`scenarios/SiouxFalls-public/`](scenarios/SiouxFalls-public/) contains experiment configuration; [`scenarios/Sioux Falls 2014/`](scenarios/Sioux%20Falls%202014/) supplies the full-day inputs.
@@ -46,14 +46,8 @@ Use JDK 25 and run the checks relevant to your change:
 
 ```bash
 sh ./mvnw -B clean package
+python3 .github/scripts/check_local_links.py
 ```
-
-Windows runner checks:
-
-```powershell
-pwsh -File tests/test_run_public_experiment.ps1
-```
-
 
 Normal regression checks use offline clients or local test services. Full-background validation is opt-in with `-Dmorning.fullTrafficValidation=true`. Report what you actually checked and whether a live model service was used. The [CI configuration](.github/workflows/ci.yml) defines Linux and Windows checks.
 

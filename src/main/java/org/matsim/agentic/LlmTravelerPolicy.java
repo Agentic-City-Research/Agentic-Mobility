@@ -6,6 +6,7 @@ import java.util.concurrent.atomic.AtomicLong;
 /** The live and replay adapter share prompts, validation, repair and audit logging. */
 final class LlmTravelerPolicy implements TravelerDecisionPolicy {
     static final String SYSTEM = TravelerPromptRenderer.SYSTEM;
+    private static final int PROMPT_TOKEN_WARNING_THRESHOLD = 10_000;
     private final LlmClient client;
     private final OutputWriter output;
     private final int repairAttempts, reasonMaxChars;
@@ -19,7 +20,7 @@ final class LlmTravelerPolicy implements TravelerDecisionPolicy {
         this(client, output, repairAttempts, 0);
     }
     LlmTravelerPolicy(LlmClient client, OutputWriter output, int repairAttempts, int maxRequests) {
-        this(client, output, repairAttempts, maxRequests, 120, Map.of());
+        this(client, output, repairAttempts, maxRequests, TravelerModelOptions.DEFAULT_REASON_MAX_CHARS, Map.of());
     }
     LlmTravelerPolicy(LlmClient client, OutputWriter output, int repairAttempts, int maxRequests,
                      int reasonMaxChars, Map<String, Object> modelSettings) {
@@ -93,6 +94,8 @@ final class LlmTravelerPolicy implements TravelerDecisionPolicy {
             TravelerOutputContract.responseMetadata(log, response);
             log.put("usage", TravelerOutputContract.usage(response));
             log.put("usageReported", response.usageReported());
+            if (response.usageReported() && response.promptTokens() > PROMPT_TOKEN_WARNING_THRESHOLD)
+                log.put("promptTokenWarningThreshold", PROMPT_TOKEN_WARNING_THRESHOLD);
             Decision decision = null;
             try {
                 TravelerOutputContract.requireNotTruncated(response);

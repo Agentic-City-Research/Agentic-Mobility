@@ -28,8 +28,13 @@ class TravelerPromptProtocolTest {
         String reflection=TravelerMemoryReflector.render(memory);
         assertEquals(List.of(6,7,8),JointChoiceTestSupport.tableRows(reflection,"RECENT ACTUAL EXPERIENCES").stream().map(r -> r.get(0).asInt()).toList());
         assertTrue(reflection.contains(context.memorySummary()));
-        assertTrue(TravelerMemoryReflector.SYSTEM.contains("Do not restart memory from zero"));
-        assertTrue(new TravelerPromptRenderer().system(120,true).contains("unnecessary formatting whitespace"));
+        assertTrue(TravelerMemoryReflector.SYSTEM.contains("retain, revise or discard earlier beliefs"));
+        String decisionSystem = new TravelerPromptRenderer().system(200, true);
+        assertTrue(decisionSystem.contains("Aim for at most 100 Unicode characters."));
+        assertTrue(decisionSystem.contains("hard limit is 200 Unicode characters"));
+        assertTrue(decisionSystem.contains("unnecessary formatting whitespace"));
+        assertTrue(TravelerMemoryReflector.systemForInterval(5, 500).contains("Aim for at most 350 Unicode characters."));
+        assertTrue(TravelerMemoryReflector.systemForInterval(5, 300).contains("Aim for at most 300 Unicode characters."));
     }
 
     @Test void blankAndTruncatedChoicesHaveThreeTotalAttemptsWithWhitespaceAudit() throws Exception {
@@ -52,9 +57,12 @@ class TravelerPromptProtocolTest {
         var calls=new AtomicInteger();
         settings.clientFactory=(config,usage) -> (role,system,user) -> {
             calls.incrementAndGet();
-            assertEquals(1024,config.maxOutputTokens);
-            if(role.equals("traveler_memory")) return response("{\"memory\":\"I retain useful prior experience and revise it from today's outcome.\"}");
-            return response(JointChoiceTestSupport.withDeparture("{\"routeId\":\"c0\",\"reason\":\"Offline choice\"}",user));
+            if (role.equals("traveler_memory")) {
+                assertEquals(1024, config.maxOutputTokens);
+                return new LlmResponse("{\"memory\":\"I retain useful prior experience and revise it from today's outcome.\"}", 4001, 20, 0, 0);
+            }
+            assertEquals(512, config.maxOutputTokens);
+            return new LlmResponse(JointChoiceTestSupport.withDeparture("{\"routeId\":\"c0\",\"reason\":\"Offline choice\"}",user), 10_001, 9, 0, 0);
         };
         Path out=directory.resolve("loop");
         assertEquals(0,new CommandLine(settings).execute("--config",fixture.writeScenario().toString(),"--output",out.toString(),
@@ -62,12 +70,21 @@ class TravelerPromptProtocolTest {
         assertEquals(8,calls.get());
         var manifest=Json.readTree(Files.readString(out.resolve("agentic/manifest.json")));
         assertEquals(1,manifest.get("historyDays").asInt());
-        assertEquals(120,manifest.at("/llmSettings/reasonMaxChars").asInt());assertEquals(23,manifest.get("schemaVersion").asInt());
+        assertEquals(200, manifest.at("/llmSettings/reasonMaxChars").asInt());
+        assertEquals(23, manifest.get("schemaVersion").asInt());
+        for (var role : Map.of("attempts", 10_000, "memory-attempts", 4_000).entrySet()) {
+            var logs = JsonlTestSupport.readLines(out.resolve("agentic/traveler/" + role.getKey() + ".jsonl.gz"));
+            assertEquals(4, logs.size());
+            for (String line : logs) {
+                var log = Json.readTree(line);
+                assertEquals(role.getValue().intValue(), log.path("promptTokenWarningThreshold").asInt());
+                assertTrue(log.path("valid").asBoolean());
+            }
+        }
         var usage=Json.readTree(Files.readString(out.resolve("agentic/api-usage.json")));
         assertEquals(4,usage.get("attemptedDecisionCalls").asInt());
         assertEquals(4,usage.get("attemptedMemoryCalls").asInt());
         assertEquals(8,usage.get("attemptedTotalCalls").asInt());
     }
 
-    private static LlmResponse response(String value){return new LlmResponse(value,0,0,0,0);}
 }

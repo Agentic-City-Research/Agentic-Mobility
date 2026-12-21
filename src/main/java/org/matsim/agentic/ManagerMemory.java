@@ -49,8 +49,12 @@ final class ManagerMemory {
                     if(node==null || !node.isObject() || node.size()!=1 || !node.path("memory").isTextual())
                         throw new IllegalArgumentException("Reflection must contain only a memory string; it cannot change policy");
                     String notes=node.get("memory").asText();
-                    if(notes.isBlank() || PricingManager.wordCount(notes)>PricingManager.MEMORY_MAX_WORDS)
-                        throw new IllegalArgumentException("Manager memory must be nonempty and at most 1000 words");
+                    if(notes.isBlank()) throw new IllegalArgumentException("Manager memory must be nonempty");
+                    int words=PricingManager.wordCount(notes);
+                    if(words>PricingManager.MEMORY_MAX_WORDS)
+                        throw new IllegalArgumentException("Manager memory has "+words+" words, exceeding the "
+                                +PricingManager.MEMORY_MAX_WORDS+"-word limit; condense to "
+                                +PricingManager.MEMORY_TARGET_MIN_WORDS+"-"+PricingManager.MEMORY_TARGET_MAX_WORDS+" words");
                     log.put("valid",true); log.put("elapsedMillis",(System.nanoTime()-start)/1_000_000.0);
                     output.appendLine("manager-memory-attempts.jsonl",log);
                     return new Update(true,notes,null,calls,hash);
