@@ -161,7 +161,6 @@ Across all three seeds, coupling LLM travelers with the grounded pricing manager
 | **9261** (`1.0`) | 20.2 → 18.7 (−7.7%) | 32.3 → **28.5 (−11.8%)** | **−4.1 pp** | 22 h |
 | **3-Seed Mean ± SD** | **20.2 → 19.0 (−5.8 ± 2.6%)** | **32.3 → 27.8 (−14.0 ± 2.0%)** | **−8.2 ± 4.1 pp** | **126 h** |
 
-<sub>**Protocol note:** Mean car trip time (`min/trip`) covers all `16,822` completed daily car legs across `8,411` agents (`100%` completion in every run; `1 min/trip = 280.4 person-h/day`, total person-hours archived in the [multi-seed archive](docs/experiments/archives/siouxfalls-multiseed/README.md)). The headline table reports the common 80-day policy window (`Days 21–80`) shared by all three seeds (`Seed 9261` `LLM + Manager` ran for 80 days; `Seeds 268` and `4711` ran for 120 days). `Seed 268` uses a 50/50 `informed`/`uninformed` split (enabling the transparency ablation below), whereas `Seeds 4711` and `9261` use `100%` informed; the matched `informed = 1.0` 2-seed mean (`4711 + 9261`) is **−13.5%** (`DiD −8.2 pp`), closely aligned with the 3-seed mean.</sub>
 
 [![Multi-seed 2x2 daily mean car trip time trajectories (Days 1-80) and AM/PM peak congestion breakdown](docs/assets/figures/multiseed_outcomes.png)](docs/assets/figures/multiseed_outcomes.svg)
 
