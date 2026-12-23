@@ -1,14 +1,16 @@
 # Figure and media inventory
 
-[Documentation](../README.md) · [Experiment archives](../experiments/archives/README.md) · [Seed-268 data files](../experiments/archives/seed268-paper/README.md#data-files)
+[Documentation](../README.md) · [Experiment archives](../experiments/archives/README.md) · [Multi-seed data files](../experiments/archives/siouxfalls-multiseed/README.md#data-files) · [Seed-268 preprint data](../experiments/archives/seed268-paper/README.md#data-files)
 
-## Framework and 100-day displays
+## Framework and experiment displays
 
 | Asset | Meaning and scope |
 | :-------------------------------------------------------------------------------------------------------------------- | :----------------------------------------------------------------------------------------------------------------------------------------------- |
 | [Framework SVG](framework/agenticmobility_framework_siouxfalls.svg), [PNG](framework/agenticmobility_framework_siouxfalls.png) | Role-specific observations/actions, shared execution, persistent state, and a research archive separate from agent memory |
-| [outcomes.svg](figures/outcomes.svg), [PNG](figures/outcomes.png) | Five-configuration 100-day outcome display: mean daily car time per person, target-trip time, and work lateness |
-| [information_route_response.svg](figures/information_route_response.svg), [PNG](figures/information_route_response.png) | Additional 100-day route-use display by announcement group; not a figure in the current manuscript and not an isolated causal information effect |
+| [multiseed_outcomes.svg](figures/multiseed_outcomes.svg), [PNG](figures/multiseed_outcomes.png) | Three-seed 2×2 daily all-day car travel (`Days 1–80`, Seeds `268`, `4711`, `9261`) and aligned AM/PM peak congestion breakdown (`Days 21–80`) |
+| [multiseed_mechanisms.svg](figures/multiseed_mechanisms.svg), [PNG](figures/multiseed_mechanisms.png) | Seed 268 paired toll-transparency ablation (`Informed` vs. `Uninformed`, exposed travelers) and 3-seed persona heterogeneity (`Days 21–80`) |
+| [outcomes.svg](figures/outcomes.svg), [PNG](figures/outcomes.png) | Archived five-configuration 100-day display from the initial preprint (`Seed 268`, 16,822 agents) |
+| [information_route_response.svg](figures/information_route_response.svg), [PNG](figures/information_route_response.png) | Archived 100-day route-use display by announcement group from the initial preprint |
 
 The outcome display uses denominators of 16,822 people, 11,793 target trips, and 11,332 work targets. Mean daily car time per person is `60 × total car person-hours / 16,822`. Thin time-series lines show daily values; thick lines show trailing seven-day means. Positive charging begins on simulation Days 21 and 51 in Manager and Joint, respectively; Day 91 is the MATSim innovation cutoff. Policy opportunities occur on simulation Days 21, 51, and 81. The original figure axes use zero-based log days; add 1 to read a simulation day.
 

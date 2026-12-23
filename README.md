@@ -12,16 +12,15 @@
 
 Part of [AgenticCity](https://github.com/Agentic-City-Research), **AgenticMobility** is an open-source research platform coupling LLM-powered **traveler agents** and **pricing manager agents** with MATSim to study how AI agents adapt over time, interact through shared road networks, and collectively shape urban mobility.
 
-[📚 Paper](https://arxiv.org/abs/2611.01918) · [🧩 How It Works](#how-it-works) · [🚀 Quickstart](#quickstart)  · [📖 Docs](#documentation) · [💬 Discussions](https://github.com/Agentic-City-Research/Agentic-Mobility/discussions)
+[📚 Paper](https://arxiv.org/abs/2611.01918) · [🧩 How It Works](#how-it-works) · [🚀 Quickstart](#quickstart) · [🧪 Results](#experiments) · [📖 Docs](#documentation) · [💬 Discussions](https://github.com/Agentic-City-Research/Agentic-Mobility/discussions)
 
 </div>
-
 
 
 <a id="see-it-in-action"></a>
 ## 🎬 See AgenticMobility in Action
 
-> **What happens when thousands of AI travelers share the same road network and shift their departures?**
+> **What happens when thousands of AI travelers share one road network — and an AI manager prices it?**
 
 Below is a Sioux Falls morning-peak (`06:00–09:30`) simulation replay on **Day 100** comparing **LLM Traveler agents (No Toll)** against **LLM Travelers + Grounded Pricing Manager (5 tolled links @ 1.0)**, with synchronized congestion load and cumulative AM link delay (`−10.9%`).
 
@@ -30,6 +29,15 @@ Below is a Sioux Falls morning-peak (`06:00–09:30`) simulation replay on **Day
        alt="Sioux Falls Day 100 morning-peak traffic replay comparing LLM Traveler (No Toll) vs LLM + Manager (5 Tolled Links)"
        width="92%">
 </p>
+
+
+<a id="highlights"></a>
+## ✨ Highlights
+
+- **City-scale dual-agent coupling** — 5,846 LLM morning commuters (`Qwen3.5-9B`) and an autonomous LLM pricing manager (`DeepSeek`) on Sioux Falls (`8,411` agents, `16,822` daily car legs, 100% trip completion, 0 stuck).
+- **Consistent congestion relief across 3 seeds** — `LLM + Manager` cuts all-day car travel by **−14.0 ± 2.0%** over Days 21–80 (`−15.6 ± 0.6%` over 120 days), exceeding `Native + Manager` by **−8.2 pp** DiD.
+- **Emergent pricing economics** — a surgical 5-link toll (`Seed 4711`) delivers **11× higher time savings per toll unit** (`243` vs. `22 h / 1k toll`) than an over-expanded 27-link blanket toll (`Seed 9261`), which triggers morning detour backfire.
+- **Toll transparency eliminates churn, not payments** — in the Seed 268 paired ablation, informed and uninformed travelers pay identical tolls (`1.98` vs. `1.99`), yet informed travelers travel **3.55 min faster** by avoiding blind trial-and-error switching.
 
 
 <a id="how-it-works"></a>
@@ -48,14 +56,6 @@ Each simulated day closes a fully logged loop connecting **bounded observation �
 | 🏛️ **Manager Agent** | Periodically monitors aggregate network conditions and updates **link-level toll policies** on a configurable review schedule, maintaining its own cross-day policy memory. | Aggregate link delays, volumes, congestion summaries, and past toll history; bounded action grammar and rate limits. | Validated pricing policy decisions, daily manager summaries, toll announcements (visible only to `informed` travelers), and link-level revenue/queue shifts. |
 
 The platform also includes **exact zero-LLM counterfactual QSim replay** for evaluating single-traveler unilateral deviations. See [Methods & protocols](docs/architecture/methods-and-protocols.md), [Traveler navigation & memory](docs/architecture/traveler-navigation-and-memory.md), and [Agent prompts](docs/architecture/agent-prompts.md) for full schemas and constraints.
-
-
-<a id="exploring-mobility-dynamics"></a>
-## 🔬 Exploring Mobility Dynamics
-
-AgenticMobility connects **micro-level agent adaptation** to **macro-level traffic patterns and policy trade-offs**:
-
-<p align="center"><strong>Individual Decisions &nbsp;→&nbsp; Collective Traffic Patterns &nbsp;→&nbsp; System Evolution &amp; Equilibrium &nbsp;→&nbsp; Pricing Interaction</strong></p>
 
 
 <a id="quickstart"></a>
@@ -140,124 +140,121 @@ Inspect accepted choices in `agentic/traveler/decisions.jsonl.gz`, realized trip
 
 
 <a id="experiments"></a>
-## 🧪 Experiments 
+## 🧪 Experiments
 
-The following historical experiment connects individual decisions with outcomes across a shared mobility system.
+### Experimental setup (2×2 multi-seed benchmark)
 
-### Five configurations over 100 simulation days
+We evaluate a **2×2 factorial design** across **three independent random seeds (`268`, `4711`, `9261`)** on the 10% Sioux Falls scenario (`8,411` agents, shared population SHA-256, `16,822` all-day car legs/day, `5,846` controlled morning target trips). Traveler agents run `Qwen3.5-9B` (`FP8`, `T=0.6`) and the pricing manager runs `DeepSeek` (`grounded` prompt) with zero-toll warm-up on Days 1–20 and scheduled policy reviews every 30 days from Day 21 onward. Built-in `--policy mnl` baselines are documented separately in [Baselines](docs/architecture/baselines.md).
 
-**Historical results:** these figures describe the recorded experiment builds and settings. Consult the [experiment record](docs/experiments/archives/seed268-paper/README.md) for reproduction.
-
-We compare five configurations of the enriched Sioux Falls scenario over **Days 1–100**, using **simulation seed 268**. All share the same scenario inputs, sampled population and target-trip cohort. Constrained MNL and both LLM traveler configurations share fixed route and departure-time options. Traveler agents use `qwen3.5-9b`; pricing agents use `deepseek-flash`.
-
-| Configuration | Traveler decisions | Pricing agent |
+| | No pricing manager | LLM pricing manager (from Day 21) |
 | :--- | :--- | :--- |
-| MATSim agents | MATSim replanning | None |
-| Constrained MNL | MNL over fixed route–departure options | None |
-| LLM traveler agents | LLM route–departure choices | None |
-| Manager | MATSim replanning | Enabled; tolls from simulation Day 21 |
-| Joint | LLM route–departure choices | Enabled; tolls from simulation Day 21 |
+| **MATSim agents** | `Native` (MATSim replanning) | `Native + Manager` |
+| **LLM travelers** | `LLM` (route–departure + memory) | `LLM + Manager` |
 
-For the MNL configuration implementation, see [MNL setup](docs/architecture/baselines.md).
+### Main results (common policy window, Days 21–80)
 
-### Individual and system outcomes
+Across all three seeds, coupling LLM travelers with the grounded pricing manager reduces all-day car travel by **11.8% to 15.2%** (**−14.0 ± 2.0%** mean, **−1,273 person-h/day**), outperforming `Native + Manager` (**−5.8 ± 2.6%**) by **−8.2 ± 4.1 pp** in difference-in-differences (DiD) while cutting pre-traffic entry waiting by **−26.6%**.
 
-**LLM traveler agents record the lowest all-day car time, 19.90% below MATSim agents. Joint records the shortest target-trip time and lowest work late-arrival rate.**
-
-| Configuration | Daily car time (min/person/day) | Change vs. MATSim agents | Target-trip car time (min/trip) | Work late-arrival rate |
+| Seed (`informed`) | Native → Native + Mgr (h/d) | **LLM → LLM + Mgr (h/d)** | **DiD (`LLM − Nat`)** | Time saved per 1k toll |
 | :--- | ---: | ---: | ---: | ---: |
-| MATSim agents | 44.34 | — | 29.32 | 19.97% |
-| Constrained MNL | 61.35 | +38.37% | 53.19 | 31.25% |
-| LLM traveler agents | **35.52** | −19.90% | 17.40 | 5.61% |
-| Manager | 45.16 | +1.86% | 29.64 | 20.42% |
-| Joint | 40.71 | −8.18% | **16.25** | **3.73%** |
+| **268** (`0.5`) | 5,650 → 5,260 (−6.9%) | 8,963 → **7,603 (−15.2%)** | **−8.3 pp** | 111 h |
+| **4711** (`1.0`) | 5,649 → 5,489 (−2.8%) | 9,178 → **7,784 (−15.2%)** | **−12.4 pp** | **243 h** |
+| **9261** (`1.0`) | 5,674 → 5,239 (−7.7%) | 9,048 → **7,984 (−11.8%)** | **−4.1 pp** | 22 h |
+| **3-Seed Mean ± SD** | **−5.8 ± 2.6%** | **−14.0 ± 2.0%** | **−8.2 ± 4.1 pp** | **126 h** |
 
-All-day car time is normalized to min/person by dividing the daily person-hours total by the 16,822 simulated travelers and converting to minutes. 
+<sub>**Protocol note:** The headline table reports the common 80-day policy window (`Days 21–80`) shared by all three seeds (`Seed 9261` `LLM + Manager` ran for 80 days; `Seeds 268` and `4711` ran for 120 days). `Seed 268` uses a 50/50 `informed`/`uninformed` split (enabling the transparency ablation below), whereas `Seeds 4711` and `9261` use `100%` informed; the matched `informed = 1.0` 2-seed mean (`4711 + 9261`) is **−13.5%** (`DiD −8.2 pp`), closely aligned with the 3-seed mean.</sub>
 
-Daily means cover **11,793 target trips**, including **11,332 work trips with arrival deadlines**, and **33,644 all-day car legs** across **16,822 people**.
-All car legs completed, with no stuck agents. Car time includes waiting before network entry; target trips cover multiple activity purposes. Contrasts use unrounded means.
+[![Multi-seed 2x2 daily car travel trajectories (Days 1-80) and AM/PM peak congestion breakdown](docs/assets/figures/multiseed_outcomes.png)](docs/assets/figures/multiseed_outcomes.svg)
 
-[![Five configurations: mobility outcomes over Days 1–100](docs/assets/figures/outcomes.png)](docs/assets/figures//outcomes.svg)
-
-Thin lines show daily values; thick lines show trailing seven-day means. Positive tolls begin on simulation Day 21 for Manager and Joint; a review occurs on Day 81 and MATSim route/time innovation stops on Day 91. Existing-plan selection continues after the cutoff. The original figure axis uses zero-based log days; add 1 to obtain the simulation day.
-
-Compared with LLM traveler agents alone, **Joint has 6.63% shorter target-trip time and 1.87 percentage points less work lateness, alongside 14.62% more all-day car time**.
+*Figure 1. **A**, Daily all-day car travel over the common 80-day horizon across all three seeds (5-day causal means over faint daily traces; vertical dotted lines mark Day 21 pricing onset). **B**, Corresponding AM and PM peak congestion (Days 21–80 mean) comparing `LLM Traveler` vs. `LLM + Manager`, showing consistent ~40% PM queue relief alongside AM gains in Seeds 268 & 4711 and AM detour backfire (`+2.9%`) under Seed 9261's blanket pricing.*
 
 <details>
-<summary>Behavioral patterns and outcome breakdowns</summary>
+<summary>120-day horizon and per-cycle progression (Seeds 268 &amp; 4711)</summary>
 
-Target trips save 226.73 person-hours/day, while other car trips add 1,682.97. Across individual targets, 60.65% have lower 100-day mean car time in Joint and 39.28% have higher time.
-
-Route persistence coexists with schedule adjustment: LLM traveler agents and Joint change routes in **3.08% / 2.19%** of adjacent-day target decisions, but change departure times in **29.45% / 28.04%**. Their mean departures are **34.96 / 39.65 minutes earlier** than the original plans.
+| Window | Seed | Native effect | **LLM effect** | **DiD** | LLM entry wait | Controlled AM car time | Work on-time | Daily toll | Efficiency (`h/1k`) |
+| :--- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| **D21–50 (Cycle 1)** | 268 | −6.2% | **−16.0%** | −9.8 pp | −25.5% | 49.7 → 46.4 m | +1.58 pp | 9,379 | 153 h |
+| | 4711 | −3.3% | **−14.2%** | −10.9 pp | −23.7% | 50.7 → 49.0 m | +1.21 pp | 5,853 | 221 h |
+| | 9261 | −6.5% | **−10.8%** | −4.2 pp | −24.5% | 49.7 → 51.7 m | −1.02 pp | 33,295 | 29 h |
+| **D51–80 (Cycle 2)** | 268 | −7.6% | **−14.4%** | −6.7 pp | −27.6% | 51.8 → 51.4 m | −0.81 pp | 15,054 | 85 h |
+| | 4711 | −2.4% | **−16.2%** | −13.8 pp | −28.2% | 54.0 → 51.5 m | +1.15 pp | 5,601 | 267 h |
+| | 9261 | −8.8% | **−12.8%** | −4.0 pp | −30.3% | 52.0 → 53.0 m | +0.42 pp | 61,729 | 19 h |
+| **D21–120 (Full 120d)** | 268 | −6.3% | **−15.2%** | −9.0 pp | −27.8% | 51.5 → 49.9 m | +0.87 pp | 16,695 | 81 h |
+| | 4711 | −2.2% | **−16.1%** | −13.9 pp | −27.7% | 53.5 → 51.0 m | +1.24 pp | 5,630 | 261 h |
+| | **2-Seed Mean** | **−4.2%** | **−15.6 ± 0.6%** | **−11.4 pp** | **−27.8%** | **−2.0 m** | **+1.06 pp** | 11,163 | **171 h** |
+| **D91–120 (Last 30d)** | 268 | −4.6% | **−15.4%** | −10.8 pp | −30.4% | 52.7 → 51.5 m | +1.64 pp | 23,812 | 56 h |
+| | 4711 | −0.9% | **−17.5%** | −16.5 pp | −30.6% | 55.3 → 52.1 m | +1.42 pp | 5,468 | 288 h |
 
 </details>
 
-### Zoom in on individual decisions
-
-Two recorded examples connect available information, selected actions, generated rationales and realized outcomes.
+### What drives the result
 
 <details>
-<summary>LLM traveler agent: switching routes after a late arrival</summary>
+<summary>Where the savings come from: AM-to-PM cascade &amp; origin captivity (Days 21–80)</summary>
 
-Traveler `1005_1`, simulation Day 66; LLM traveler agents configuration.
+| Seed | Arm pair | AM net change (h/d) | PM net change (h/d) | `56_8` origin wait (h/d) | `29_4` PM wait (h/d) | `50_1` PM wait (h/d) |
+| ---: | :--- | ---: | ---: | ---: | ---: | ---: |
+| **268** | `Native → Native + Mgr` | +48.5 | −466.5 | 16 → 10 | 552 → 508 | 318 → 34 |
+| | `LLM → LLM + Mgr` | **−184.2** | **−1,196.1** | 320 → 328 | 763 → **500** | 600 → **95** |
+| **4711** | `Native → Native + Mgr` | +22.3 | −187.0 | 13 → 20 | 541 → 487 | 335 → 279 |
+| | `LLM → LLM + Mgr` | **−216.3** | **−1,203.6** | 320 → 299 | 765 → **510** | 597 → **141** |
+| **9261** | `Native → Native + Mgr` | +59.4 | −534.7 | 15 → 17 | 524 → 459 | 352 → 42 |
+| | `LLM → LLM + Mgr` | +129.3 | **−1,280.0** | 307 → 286 | 788 → **490** | 586 → **95** |
 
-| Stage | Recorded example |
-| :--- | :--- |
-| Available information | Four routes, nine departure times, a 09:00 arrival target, and personal trips from simulation Days 63–65; no network traffic information. |
-| Selected action | `c1` at **08:12:47**, the same departure time as the previous day. |
-| Recorded rationale | “I chose route c1 to avoid the inconsistency of c0 while ensuring I meet the 09:00 deadline on time.” |
-| Realized outcome | **7.85 min** car time; destination arrival **08:41:33**. The previous day's `c0` trip took **31.28 min**, arriving **4 min 59 s late**. |
-
-Both choices were executed as recorded. Shared conditions also varied between days.
+- **AM-to-PM cascade accounts for most total savings:** Across all three seeds, `−1,196` to `−1,280 h/day` comes from all-day tolls relieving afternoon work-origin entry queues (`50_1` down **76–84%**, `29_4` down **33–38%**), lowering PM waiting below even the unpriced `Native` baseline (`~1,550` vs. `~1,943 h/day`).
+- **AM win-win requires targeted tolls:** `Native + Manager` worsens morning congestion in `3/3` seeds (`+22` to `+59 h/day`), whereas targeted `LLM + Manager` (`268`, `4711`) saves `−184` to `−216 h/day` in the morning as well.
+- **Origin captivity on `56_8`:** Even when the manager tolls `56_8` at `1.0`, `2.0`, or `3.0`, its morning entry queue stays virtually unchanged (`307–320 → 286–328 h/day`) because commuters starting on `56_8` cannot reroute around their own origin link and flat all-day tolls cannot be avoided by shifting departure time.
 
 </details>
 
 <details>
-<summary>Joint: trying different routes after delays</summary>
+<summary>Surgical vs. blanket pricing: same manager, 11× efficiency gap</summary>
 
-Traveler `20336_4` keeps the original **07:49:58** departure across simulation Days **22–27**, with a **09:00** arrival target. The traveler belongs to the uninformed group. This sequence precedes Joint toll activation.
+| Seed | Policy trajectory (`LLM + Mgr`) | Daily toll revenue | AM route switching (`rSw`) | All-day effect (D21–80) | Efficiency (`h / 1k toll`) |
+| ---: | :--- | ---: | ---: | ---: | ---: |
+| **4711** | `test` 5 links @ `1.0` → `hold → hold → hold` | **5,727** | 4.98% → 5.05% | **−15.2%** (AM −216 h) | **243 h** |
+| **268** | `test` 4 EQ links @ `1–2` → expanded 11 → 19 links | 12,217 | 4.48% → 5.08% | **−15.2%** (AM −184 h) | 111 h |
+| **9261** | `test` 20 links @ `2.0` → `adjust` 27 links @ `2–3` | **47,512** | 4.65% → **6.66%** | −11.8% (AM **+129 h**) | **22 h** |
 
-| Simulation day | Route | Car time (min:sec) | Destination arrival | Arrival status |
-| :--- | :--- | ---: | :--- | :--- |
-| 22 | c0 | 14:17 | 08:16:59 | On time |
-| 23 | c0 | 65:35 | 09:08:17 | 8:17 late |
-| 24 | c1 | 97:43 | 09:40:25 | 40:25 late |
-| 25 | c2 | 37:55 | 08:40:37 | On time |
-| 26 | c2 | 87:52 | 09:30:34 | 30:34 late |
-| 27 | c0 | 64:00 | 09:06:42 | 6:42 late |
-
-After a late `c0` trip, the traveler tries `c1` and arrives later still. On simulation Day 25, the recorded rationale describes `c0` as unreliable and `c1` as too slow; the selected `c2` trip arrives on time. The next `c2` trip is late, followed by a return to `c0` that is also late.
-
-All six selected routes and departure times match execution. Simulation Day 27's rationale calls `c0` “untested”, although it was used earlier. Car time includes pre-network waiting; this sequence shows changing choices and outcomes, without isolating a route or memory effect.
+Without any hardcoded corridor cap, the same `grounded` manager discovered three distinct pricing regimes across seeds. Focused bottleneck pricing (`Seed 4711`, and `Seed 268` Cycle 1) achieves the strongest congestion relief, higher work on-time rates, and **11× higher welfare efficiency** than blanket high-toll coverage (`Seed 9261`), which taxes `60.9%` of morning trips (`8.3×` higher revenue), provokes excess detour switching, and degrades morning road delay by `+137 h/day`.
 
 </details>
-
-[Case records and execution checks →](docs/experiments/archives/seed268-paper/individual-cases.md)
-
-### Current toll information and route choice
-
-In Joint, **5,897 travelers receive current toll announcements and 5,896 do not**; both groups receive personal trip feedback, and neither receives network-wide traffic information. After charging starts, use of the two tolled links falls from **6.67% to 2.49%** among informed travelers, versus **6.54% to 6.94%** among uninformed travelers. Informed travelers pay **64.15% less per target trip**, while uninformed travelers depart earlier and record shorter travel times.
 
 <details>
-<summary>Information-group outcomes and route-use trajectories</summary>
+<summary>Toll transparency &amp; traveler heterogeneity (Seed 268 ablation + 3-seed profiles)</summary>
 
-| Measure | Informed | Uninformed |
-| :--- | ---: | ---: |
-| Use of subsequently tolled links, Days 1–50 | 6.67% | 6.54% |
-| Use of tolled links, Days 51–100 | 2.49% | 6.94% |
-| Mean target payment, Days 51–100 (scenario units/trip) | 0.075 | 0.208 |
-| Target car time, Days 51–100 (min/trip) | 17.02 | 15.17 |
-| Work late-arrival rate, Days 51–100 | 3.81% | 2.50% |
+[![Toll transparency ablation on Seed 268 and 3-seed traveler profile heterogeneity](docs/assets/figures/multiseed_mechanisms.png)](docs/assets/figures/multiseed_mechanisms.svg)
 
-[![Use of subsequently tolled links by information group, in Joint and the no-toll traveler configuration](docs/assets/figures/information_route_response.png)](docs/assets/figures/information_route_response.svg)
+*Figure 2. **A**, Paired within-run travel-time change (`Joint − LLM`) for exposed `Informed` (`n = 2,345`) vs. `Uninformed` (`n = 2,342`) travelers in Seed 268 across policy phases (number of active tolled links in parentheses). **B**, 3-seed mean earlier departure shift and work late-arrival rate by synthetic persona (Days 21–80; black whiskers denote 3-seed min–max range).*
 
-Links are identified retrospectively before charging and in the no-toll comparison. Payments include zero-payment trips. The original figure uses zero-based log days, so its Day 50 is simulation Day 51. Group time differences already exist before charging; these observations do not isolate a toll-information treatment effect.
+- **Transparency reduces churn, not toll payments (Seed 268):** Once dynamic pricing expands to 11–19 links (Days 51–120), `Informed` and `Uninformed` exposed travelers pay virtually identical daily tolls (`1.981` vs. `1.991` on Days 81–120). Yet `Informed` travelers travel **3.55 min faster** (`−2.57` vs. `+0.98 min`) and cut lateness by an extra **2.14 pp**, because real-time announcements prevent blind trial-and-error route switching (`ΔrSw +0.26` vs. `+1.13 pp`) and entry-queue spikes. *(Paired within-run contrast on a coupled network.)*
+- **Consistent persona stratification (3-seed mean, Days 21–80):** `AGGRESSIVE` commuters depart earlier (`−25.6` vs. `−19.5 min`) with lower lateness (`19.0%` vs. `23.2%`) than `CONSERVATIVE` commuters; timeliness profiles order monotonically from `MUST_ON_TIME` (`−24.7 min`, `18.4%` late) through `EARLY_ARRIVAL` (`−23.6 min`, `20.1%`) to `SLIGHT_LATE` (`−19.2 min`, `24.8%`). Income-tier toll elasticity is modest on congested Sioux Falls (`HIGH 4.63` vs. `LOW 4.43` even under Seed 9261) due to origin captivity and broad toll coverage.
 
 </details>
 
-**Interpretation.** The main comparison contains one run per configuration. MNL uses uncalibrated homogeneous parameters, and some executable builds differ. Shared traffic and pre-existing differences limit causal attribution and claims of traveler–pricing synergy.
+<details>
+<summary>Zoom in: one traveler's toll-onset adaptation (Seed 4711, Days 20–22)</summary>
 
-**[Experiment settings, data, behavioral results and validation →](docs/experiments/archives/seed268-paper/README.md)**
+Traveler `27957_2/0` (`LOW` income, `AGGRESSIVE` style, `SLIGHT_LATE` timeliness; `09:00:00` work deadline) in `Seed 4711` (`LLM + Manager`, informed group). Tolls activate on Simulation Day 21 (`5` links `@ 1.0`).
+
+| Day | Selected choice | Recorded rationale (verbatim) | Realized outcome |
+| ---: | :--- | :--- | :--- |
+| **20** (no toll) | `c0` at `07:07` | *"C0 offers the lowest cost and a proven history of reliability despite occasional waits."* | **124.7 min** car time (`121.5 min` entry wait); arrived `09:25` (**25.8 min late**), toll `0.0` |
+| **21** (tolls on) | **`c2` at `06:52`** | *"I choose route c2 at 06:52 to arrive early with zero cost, avoiding c0's unpredictable waits and other routes' tolls."* | **30.8 min** car time (`7.8 min` wait); arrived `07:36` (**on time**), toll `0.0` |
+| **22** (tolls on) | **`c2` at `06:52`** | *"I choose route c2 at 06:52 to arrive early with zero toll cost, fitting my low budget while avoiding the high entry waits on c0."* | **35.1 min** car time (`7.9 min` wait); arrived `07:41` (**on time**), toll `0.0` |
+
+All three choices matched executed routes and departures in MATSim QSim; shared network traffic also varied across days.
+
+</details>
+
+### Validation and limitations
+
+- **Execution integrity & stability:** Every run passes `complete = true` and `integrityVerified = true` with **100% leg completion (0 stuck)**. Across `>4.8M` LLM requests, manager decisions achieved **`10/10` valid policies and `32/32` full reflections (`0` fallbacks)**, traveler JSON repair stayed at **`~0.025%`**, and warm-up Days 1–20 showed unbiased parity (`+0.01 ± 1.99%`). Without pricing, the three independent seeds converge tightly (`CV = 1.2%` across `8,963 / 9,178 / 9,048 h/day`) with healthy non-deadlocked switching (`4.5–5.0%` route, `7.6–8.2%` departure).
+- **Why the LLM baseline exceeds Native MATSim (`~9,063` vs. `~5,658 h/day`):** Unlike the earlier preprint configuration, LLM commuters under realistic historical ETAs exhibit stronger lateness aversion and depart **~23 min earlier** on average than their original plans. This concentrates morning peak waves and, through fixed activity durations, creates heavy afternoon work-origin entry queues (`~2,656` vs. `~1,944 h/day` in `Native`), which also explains why all-day bottleneck pricing yields a larger net reduction on the LLM system (`−14.0%` vs. `−5.8%`).
+- **Scope & causal caveats:** Travelers within a run share a coupled QSim network, so within-run group contrasts (`Informed` vs. `Uninformed`, exposed vs. unexposed) are descriptive paired comparisons rather than independent i.i.d. trials. Three seeds characterize cross-run variance well for a city-scale LLM benchmark, but broader generalization across networks and model families remains ongoing work.
+
+**[Full multi-seed record, CSV data, and protocol details →](docs/experiments/archives/siouxfalls-multiseed/README.md)**
+<br><sub>Looking for the earlier single-seed five-configuration study (`16,822` agents) reported in the initial preprint? See the [Seed-268 preprint archive](docs/experiments/archives/seed268-paper/README.md).</sub>
 
 
 <br>
@@ -278,7 +275,7 @@ New to the project? Start with [Quickstart](docs/guides/quickstart.md) or browse
 | Inspect agent prompts & baselines | [Agent prompts](docs/architecture/agent-prompts.md) · [Baselines](docs/architecture/baselines.md) | System/user prompt schemas, validation logs, and MNL/rule baselines |
 | Design and evaluate an experiment | [Experiment design](docs/experiments/design-and-evaluation.md) | Configuration templates, request budgets, and evaluation metrics |
 | Read mechanism, stability & replay studies | [Mechanism & replay](docs/experiments/mechanism-and-replay.md) | Departure shifts, background spillovers, stability, pricing decoupling, and QSim replay |
-| Inspect archived experiments & figures | [Experiment archives](docs/experiments/archives/README.md) · [Figure inventory](docs/assets/README.md) | Archived Seed 268 paper records, CSV/JSON exports, and media sources |
+| Inspect archived experiments & figures | [Experiment archives](docs/experiments/archives/README.md) · [Figure inventory](docs/assets/README.md) | Multi-seed Sioux Falls tables, earlier preprint records, CSV/JSON exports, and figures |
 
 
 
@@ -314,4 +311,3 @@ If you use AgenticMobility in research, please cite the [paper](https://arxiv.or
 ```
 
 Citation metadata is also provided in [CITATION.cff](CITATION.cff). Code is licensed under [GPL-2.0](LICENSE). Third-party code and data retain their documented terms in [THIRD_PARTY.md](THIRD_PARTY.md). Built on [MATSim](https://www.matsim.org/) and its example-project lineage.
-
