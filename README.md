@@ -22,7 +22,7 @@ Part of [AgenticCity](https://github.com/Agentic-City-Research), **AgenticMobili
 
 > **What happens when thousands of AI travelers share one road network — and an AI manager prices it?**
 
-Below is a Sioux Falls morning-peak (`06:00–09:30`) simulation replay on **Day 100** comparing **LLM Traveler agents (No Toll)** against **LLM Travelers + Grounded Pricing Manager (5 tolled links @ 1.0)**, with synchronized congestion load and cumulative AM link delay (`−10.9%`).
+Below is a Sioux Falls morning-peak (`06:00–09:30`) simulation replay on **Day 100** comparing **LLM Traveler agents** against **LLM Travelers + Grounded Pricing Manager**, with synchronized congestion load and cumulative AM link delay (`−10.9%`).
 
 <p align="center">
   <img src="docs/assets/figures/seed4711_day100_am_comparison.gif"
@@ -34,10 +34,9 @@ Below is a Sioux Falls morning-peak (`06:00–09:30`) simulation replay on **Day
 <a id="highlights"></a>
 ## ✨ Highlights
 
-- **City-scale dual-agent coupling** — 5,846 LLM morning commuters (`Qwen3.5-9B`) and an autonomous LLM pricing manager (`DeepSeek`) on Sioux Falls (`8,411` agents, `16,822` daily car legs, 100% trip completion, 0 stuck).
+- **City-scale dual-agent coupling** — thousands of LLM travelers and a LLM pricing manager interact on Sioux Falls.
 - **Consistent congestion relief across 3 seeds** — `LLM + Manager` cuts mean car trip time by **−14.0 ± 2.0%** (**32.3 → 27.8 min/trip**, −4.5 min/trip) over Days 21–80 (`−15.6 ± 0.6%` over 120 days), exceeding `Native + Manager` by **−8.2 pp** DiD.
-- **Emergent pricing economics** — a surgical 5-link toll (`Seed 4711`) delivers **11× higher time savings per toll unit** (`243` vs. `22 h / 1k toll`) than an over-expanded 27-link blanket toll (`Seed 9261`), which triggers morning detour backfire.
-- **Toll transparency eliminates churn, not payments** — in the Seed 268 paired ablation, informed and uninformed travelers pay identical tolls (`1.98` vs. `1.99`), yet informed travelers travel **3.55 min faster** by avoiding blind trial-and-error switching.
+
 
 
 <a id="how-it-works"></a>
@@ -144,7 +143,7 @@ Inspect accepted choices in `agentic/traveler/decisions.jsonl.gz`, realized trip
 
 ### Experimental setup (2×2 multi-seed benchmark)
 
-We evaluate a **2×2 factorial design** across **three independent random seeds (`268`, `4711`, `9261`)** on the 10% Sioux Falls scenario (`8,411` agents, shared population SHA-256, `16,822` all-day car legs/day, `5,846` controlled morning target trips). Traveler agents run `Qwen3.5-9B` (`FP8`, `T=0.6`) and the pricing manager runs `DeepSeek` (`grounded` prompt) with zero-toll warm-up on Days 1–20 and scheduled policy reviews every 30 days from Day 21 onward. Built-in `--policy mnl` baselines are documented separately in [Baselines](docs/architecture/baselines.md).
+We evaluate a **2×2 factorial design** across **three independent random seeds (`268`, `4711`, `9261`)** on the 10% Sioux Falls scenario (`8,411` agents, `16,822` all-day car legs/day). Traveler agents run `Qwen3.5-9B` (`FP8`, `T=0.6`) and the pricing manager runs `DeepSeek` (`grounded` prompt) with zero-toll warm-up on Days 1–20 and scheduled policy reviews every 30 days from Day 21 onward. Built-in `--policy mnl` baselines are documented separately in [Baselines](docs/architecture/baselines.md).
 
 | | No pricing manager | LLM pricing manager (from Day 21) |
 | :--- | :--- | :--- |
@@ -203,7 +202,7 @@ Across all three seeds, coupling LLM travelers with the grounded pricing manager
 
 - **AM-to-PM cascade accounts for most total savings:** Across all three seeds, `−1,196` to `−1,280 h/day` comes from all-day tolls relieving afternoon work-origin entry queues (`50_1` down **76–84%**, `29_4` down **33–38%**), lowering PM waiting below even the unpriced `Native` baseline (`~1,550` vs. `~1,943 h/day`).
 - **AM win-win requires targeted tolls:** `Native + Manager` worsens morning congestion in `3/3` seeds (`+22` to `+59 h/day`), whereas targeted `LLM + Manager` (`268`, `4711`) saves `−184` to `−216 h/day` in the morning as well.
-- **Origin captivity on `56_8`:** Even when the manager tolls `56_8` at `1.0`, `2.0`, or `3.0`, its morning entry queue stays virtually unchanged (`307–320 → 286–328 h/day`) because commuters starting on `56_8` cannot reroute around their own origin link and flat all-day tolls cannot be avoided by shifting departure time.
+- **Origin captivity on `56_8`:** Even when the manager tolls `56_8` at `1.0`, `2.0`, or `3.0`, its morning entry queue stays virtually unchanged (`307–320 → 286–328 h/day`) because travelers starting on `56_8` cannot reroute around their own origin link and flat all-day tolls cannot be avoided by shifting departure time.
 
 </details>
 
@@ -228,7 +227,7 @@ Without any hardcoded corridor cap, the same `grounded` manager discovered three
 *Figure 2. **a**, Paired within-run travel-time change (`Joint − LLM`) for exposed `Informed` (`n = 2,345`) vs. `Uninformed` (`n = 2,342`) travelers in Seed 268 across policy phases (number of active tolled links in parentheses). **b**, 3-seed mean earlier departure shift and work late-arrival rate by synthetic persona (Days 21–80; black whiskers denote 3-seed min–max range).*
 
 - **Transparency reduces churn, not toll payments (Seed 268):** Once dynamic pricing expands to 11–19 links (Days 51–120), `Informed` and `Uninformed` exposed travelers pay virtually identical daily tolls (`1.981` vs. `1.991` on Days 81–120). Yet `Informed` travelers travel **3.55 min faster** (`−2.57` vs. `+0.98 min`) and cut lateness by an extra **2.14 pp**, because real-time announcements prevent blind trial-and-error route switching (`ΔrSw +0.26` vs. `+1.13 pp`) and entry-queue spikes. *(Paired within-run contrast on a coupled network.)*
-- **Consistent persona stratification (3-seed mean, Days 21–80):** `AGGRESSIVE` commuters depart earlier (`−25.6` vs. `−19.5 min`) with lower lateness (`19.0%` vs. `23.2%`) than `CONSERVATIVE` commuters; timeliness profiles order monotonically from `MUST_ON_TIME` (`−24.7 min`, `18.4%` late) through `EARLY_ARRIVAL` (`−23.6 min`, `20.1%`) to `SLIGHT_LATE` (`−19.2 min`, `24.8%`). Income-tier toll elasticity is modest on congested Sioux Falls (`HIGH 4.63` vs. `LOW 4.43` even under Seed 9261) due to origin captivity and broad toll coverage.
+- **Consistent persona stratification (3-seed mean, Days 21–80):** `AGGRESSIVE` travelers depart earlier (`−25.6` vs. `−19.5 min`) with lower lateness (`19.0%` vs. `23.2%`) than `CONSERVATIVE` travelers; timeliness profiles order monotonically from `MUST_ON_TIME` (`−24.7 min`, `18.4%` late) through `EARLY_ARRIVAL` (`−23.6 min`, `20.1%`) to `SLIGHT_LATE` (`−19.2 min`, `24.8%`). Income-tier toll elasticity is modest on congested Sioux Falls (`HIGH 4.63` vs. `LOW 4.43` even under Seed 9261) due to origin captivity and broad toll coverage.
 
 </details>
 
@@ -250,14 +249,10 @@ All three choices matched executed routes and departures in MATSim QSim; shared 
 ### Validation and limitations
 
 - **Execution integrity & stability:** Every run passes `complete = true` and `integrityVerified = true` with **100% leg completion (0 stuck)**. Across `>4.8M` LLM requests, manager decisions achieved **`10/10` valid policies and `32/32` full reflections (`0` fallbacks)**, traveler JSON repair stayed at **`~0.025%`**, and warm-up Days 1–20 showed unbiased parity (`+0.01 ± 1.99%`). Without pricing, the three independent seeds converge tightly (`CV = 1.2%` across `8,963 / 9,178 / 9,048 h/day`) with healthy non-deadlocked switching (`4.5–5.0%` route, `7.6–8.2%` departure).
-- **Why the LLM baseline exceeds Native MATSim (`~9,063` vs. `~5,658 h/day`):** Unlike the earlier preprint configuration, LLM commuters under realistic historical ETAs exhibit stronger lateness aversion and depart **~23 min earlier** on average than their original plans. This concentrates morning peak waves and, through fixed activity durations, creates heavy afternoon work-origin entry queues (`~2,656` vs. `~1,944 h/day` in `Native`), which also explains why all-day bottleneck pricing yields a larger net reduction on the LLM system (`−14.0%` vs. `−5.8%`).
-- **Scope & causal caveats:** Travelers within a run share a coupled QSim network, so within-run group contrasts (`Informed` vs. `Uninformed`, exposed vs. unexposed) are descriptive paired comparisons rather than independent i.i.d. trials. Three seeds characterize cross-run variance well for a city-scale LLM benchmark, but broader generalization across networks and model families remains ongoing work.
+- **Why the LLM baseline exceeds Native MATSim (`~9,063` vs. `~5,658 h/day`):** LLM travelers under realistic historical ETAs exhibit stronger lateness aversion and depart **~23 min earlier** on average than their original plans. This concentrates morning peak waves and, through fixed activity durations, creates heavy afternoon work-origin entry queues (`~2,656` vs. `~1,944 h/day` in `Native`), which also explains why all-day bottleneck pricing yields a larger net reduction on the LLM system (`−14.0%` vs. `−5.8%`).
+
 
 **[Full multi-seed record, CSV data, and protocol details →](docs/experiments/archives/siouxfalls-multiseed/README.md)**
-<br><sub>Looking for the earlier single-seed five-configuration study (`16,822` agents) reported in the initial preprint? See the [Seed-268 preprint archive](docs/experiments/archives/seed268-paper/README.md).</sub>
-
-
-<br>
 
 
 <a id="documentation"></a>
