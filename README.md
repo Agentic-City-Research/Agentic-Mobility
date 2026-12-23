@@ -35,7 +35,7 @@ Below is a Sioux Falls morning-peak (`06:00–09:30`) simulation replay on **Day
 ## ✨ Highlights
 
 - **City-scale dual-agent coupling** — 5,846 LLM morning commuters (`Qwen3.5-9B`) and an autonomous LLM pricing manager (`DeepSeek`) on Sioux Falls (`8,411` agents, `16,822` daily car legs, 100% trip completion, 0 stuck).
-- **Consistent congestion relief across 3 seeds** — `LLM + Manager` cuts all-day car travel by **−14.0 ± 2.0%** over Days 21–80 (`−15.6 ± 0.6%` over 120 days), exceeding `Native + Manager` by **−8.2 pp** DiD.
+- **Consistent congestion relief across 3 seeds** — `LLM + Manager` cuts mean car trip time by **−14.0 ± 2.0%** (**32.3 → 27.8 min/trip**, −4.5 min/trip) over Days 21–80 (`−15.6 ± 0.6%` over 120 days), exceeding `Native + Manager` by **−8.2 pp** DiD.
 - **Emergent pricing economics** — a surgical 5-link toll (`Seed 4711`) delivers **11× higher time savings per toll unit** (`243` vs. `22 h / 1k toll`) than an over-expanded 27-link blanket toll (`Seed 9261`), which triggers morning detour backfire.
 - **Toll transparency eliminates churn, not payments** — in the Seed 268 paired ablation, informed and uninformed travelers pay identical tolls (`1.98` vs. `1.99`), yet informed travelers travel **3.55 min faster** by avoiding blind trial-and-error switching.
 
@@ -153,20 +153,20 @@ We evaluate a **2×2 factorial design** across **three independent random seeds 
 
 ### Main results (common policy window, Days 21–80)
 
-Across all three seeds, coupling LLM travelers with the grounded pricing manager reduces all-day car travel by **11.8% to 15.2%** (**−14.0 ± 2.0%** mean, **−1,273 person-h/day**), outperforming `Native + Manager` (**−5.8 ± 2.6%**) by **−8.2 ± 4.1 pp** in difference-in-differences (DiD) while cutting pre-traffic entry waiting by **−26.6%**.
+Across all three seeds, coupling LLM travelers with the grounded pricing manager reduces mean all-day car trip time by **11.8% to 15.2%** (**32.3 → 27.8 min/trip**, **−14.0 ± 2.0%** mean, saving **4.5 min/trip** or **1,273 person-h/day**), outperforming `Native + Manager` (**20.2 → 19.0 min/trip**, **−5.8 ± 2.6%**) by **−8.2 ± 4.1 pp** in difference-in-differences (DiD) while cutting pre-traffic entry waiting by **−26.6%**.
 
-| Seed (`informed`) | Native → Native + Mgr (h/d) | **LLM → LLM + Mgr (h/d)** | **DiD (`LLM − Nat`)** | Time saved per 1k toll |
+| Seed (`informed`) | Native → Native + Mgr (min/trip) | **LLM → LLM + Mgr (min/trip)** | **DiD (`LLM − Nat`)** | Time saved per 1k toll |
 | :--- | ---: | ---: | ---: | ---: |
-| **268** (`0.5`) | 5,650 → 5,260 (−6.9%) | 8,963 → **7,603 (−15.2%)** | **−8.3 pp** | 111 h |
-| **4711** (`1.0`) | 5,649 → 5,489 (−2.8%) | 9,178 → **7,784 (−15.2%)** | **−12.4 pp** | **243 h** |
-| **9261** (`1.0`) | 5,674 → 5,239 (−7.7%) | 9,048 → **7,984 (−11.8%)** | **−4.1 pp** | 22 h |
-| **3-Seed Mean ± SD** | **−5.8 ± 2.6%** | **−14.0 ± 2.0%** | **−8.2 ± 4.1 pp** | **126 h** |
+| **268** (`0.5`) | 20.2 → 18.8 (−6.9%) | 32.0 → **27.1 (−15.2%)** | **−8.3 pp** | 111 h |
+| **4711** (`1.0`) | 20.1 → 19.6 (−2.8%) | 32.7 → **27.8 (−15.2%)** | **−12.4 pp** | **243 h** |
+| **9261** (`1.0`) | 20.2 → 18.7 (−7.7%) | 32.3 → **28.5 (−11.8%)** | **−4.1 pp** | 22 h |
+| **3-Seed Mean ± SD** | **20.2 → 19.0 (−5.8 ± 2.6%)** | **32.3 → 27.8 (−14.0 ± 2.0%)** | **−8.2 ± 4.1 pp** | **126 h** |
 
-<sub>**Protocol note:** The headline table reports the common 80-day policy window (`Days 21–80`) shared by all three seeds (`Seed 9261` `LLM + Manager` ran for 80 days; `Seeds 268` and `4711` ran for 120 days). `Seed 268` uses a 50/50 `informed`/`uninformed` split (enabling the transparency ablation below), whereas `Seeds 4711` and `9261` use `100%` informed; the matched `informed = 1.0` 2-seed mean (`4711 + 9261`) is **−13.5%** (`DiD −8.2 pp`), closely aligned with the 3-seed mean.</sub>
+<sub>**Protocol note:** Mean car trip time (`min/trip`) covers all `16,822` completed daily car legs across `8,411` agents (`100%` completion in every run; `1 min/trip = 280.4 person-h/day`, total person-hours archived in the [multi-seed archive](docs/experiments/archives/siouxfalls-multiseed/README.md)). The headline table reports the common 80-day policy window (`Days 21–80`) shared by all three seeds (`Seed 9261` `LLM + Manager` ran for 80 days; `Seeds 268` and `4711` ran for 120 days). `Seed 268` uses a 50/50 `informed`/`uninformed` split (enabling the transparency ablation below), whereas `Seeds 4711` and `9261` use `100%` informed; the matched `informed = 1.0` 2-seed mean (`4711 + 9261`) is **−13.5%** (`DiD −8.2 pp`), closely aligned with the 3-seed mean.</sub>
 
-[![Multi-seed 2x2 daily car travel trajectories (Days 1-80) and AM/PM peak congestion breakdown](docs/assets/figures/multiseed_outcomes.png)](docs/assets/figures/multiseed_outcomes.svg)
+[![Multi-seed 2x2 daily mean car trip time trajectories (Days 1-80) and AM/PM peak congestion breakdown](docs/assets/figures/multiseed_outcomes.png)](docs/assets/figures/multiseed_outcomes.svg)
 
-*Figure 1. **A**, Daily all-day car travel over the common 80-day horizon across all three seeds (5-day causal means over faint daily traces; vertical dotted lines mark Day 21 pricing onset). **B**, Corresponding AM and PM peak congestion (Days 21–80 mean) comparing `LLM Traveler` vs. `LLM + Manager`, showing consistent ~40% PM queue relief alongside AM gains in Seeds 268 & 4711 and AM detour backfire (`+2.9%`) under Seed 9261's blanket pricing.*
+*Figure 1. **a**, Daily mean car trip time (`min/trip`) over the common 80-day horizon across all three seeds (5-day causal means over faint daily traces; vertical dotted lines mark Day 21 pricing onset). **b**, Corresponding AM and PM peak congestion (Days 21–80 mean) comparing `LLM Traveler` vs. `LLM + Manager`, showing consistent ~40% PM queue relief alongside AM gains in Seeds 268 & 4711 and AM detour backfire (`+2.9%`) under Seed 9261's blanket pricing.*
 
 <details>
 <summary>120-day horizon and per-cycle progression (Seeds 268 &amp; 4711)</summary>
@@ -225,7 +225,7 @@ Without any hardcoded corridor cap, the same `grounded` manager discovered three
 
 [![Toll transparency ablation on Seed 268 and 3-seed traveler profile heterogeneity](docs/assets/figures/multiseed_mechanisms.png)](docs/assets/figures/multiseed_mechanisms.svg)
 
-*Figure 2. **A**, Paired within-run travel-time change (`Joint − LLM`) for exposed `Informed` (`n = 2,345`) vs. `Uninformed` (`n = 2,342`) travelers in Seed 268 across policy phases (number of active tolled links in parentheses). **B**, 3-seed mean earlier departure shift and work late-arrival rate by synthetic persona (Days 21–80; black whiskers denote 3-seed min–max range).*
+*Figure 2. **a**, Paired within-run travel-time change (`Joint − LLM`) for exposed `Informed` (`n = 2,345`) vs. `Uninformed` (`n = 2,342`) travelers in Seed 268 across policy phases (number of active tolled links in parentheses). **b**, 3-seed mean earlier departure shift and work late-arrival rate by synthetic persona (Days 21–80; black whiskers denote 3-seed min–max range).*
 
 - **Transparency reduces churn, not toll payments (Seed 268):** Once dynamic pricing expands to 11–19 links (Days 51–120), `Informed` and `Uninformed` exposed travelers pay virtually identical daily tolls (`1.981` vs. `1.991` on Days 81–120). Yet `Informed` travelers travel **3.55 min faster** (`−2.57` vs. `+0.98 min`) and cut lateness by an extra **2.14 pp**, because real-time announcements prevent blind trial-and-error route switching (`ΔrSw +0.26` vs. `+1.13 pp`) and entry-queue spikes. *(Paired within-run contrast on a coupled network.)*
 - **Consistent persona stratification (3-seed mean, Days 21–80):** `AGGRESSIVE` commuters depart earlier (`−25.6` vs. `−19.5 min`) with lower lateness (`19.0%` vs. `23.2%`) than `CONSERVATIVE` commuters; timeliness profiles order monotonically from `MUST_ON_TIME` (`−24.7 min`, `18.4%` late) through `EARLY_ARRIVAL` (`−23.6 min`, `20.1%`) to `SLIGHT_LATE` (`−19.2 min`, `24.8%`). Income-tier toll elasticity is modest on congested Sioux Falls (`HIGH 4.63` vs. `LOW 4.43` even under Seed 9261) due to origin captivity and broad toll coverage.

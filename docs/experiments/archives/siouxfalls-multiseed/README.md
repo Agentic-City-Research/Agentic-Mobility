@@ -25,15 +25,17 @@ All six LLM runs and six paired `Native` / `Native + Manager` baselines share th
 
 ### 2×2 Core Mobility Outcomes (Common Window, Days 21–80)
 
-Source: [`data/table1_2x2_windows.csv`](data/table1_2x2_windows.csv)
+Source: [`data/table1_2x2_windows.csv`](data/table1_2x2_windows.csv) (`16,822` completed daily car trips across `8,411` agents; `1 min/trip = 280.4 person-h/day`)
 
-| Seed (`info`) | Native (h/d) | Native + Mgr (h/d) | Native effect | LLM (h/d) | LLM + Mgr (h/d) | LLM effect | DiD (`LLM − Nat`) | LLM wait change | LLM road delay | LLM on-time | Daily toll | Efficiency (`h/1k`) |
+| Seed (`info`) | Native (min/trip) | Native + Mgr (min/trip) | Native effect | LLM (min/trip) | LLM + Mgr (min/trip) | LLM effect | DiD (`LLM − Nat`) | LLM wait change | LLM road delay | LLM on-time | Daily toll | Efficiency (`h/1k`) |
 | :--- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
-| **268** (`0.5`) | 5,650.1 | 5,260.0 | −6.90% | 8,963.4 | **7,603.4** | **−15.17%** | −8.27 pp | −26.50% | −8.72% | +0.39 pp | 12,217 | 111.3 |
-| **4711** (`1.0`) | 5,648.7 | 5,489.3 | −2.82% | 9,177.5 | **7,783.6** | **−15.19%** | −12.37 pp | −25.94% | −9.51% | +1.18 pp | 5,727 | **243.4** |
-| **9261** (`1.0`) | 5,674.4 | 5,238.6 | −7.68% | 9,048.3 | **7,983.6** | **−11.77%** | −4.09 pp | −27.34% | −0.24% | −0.30 pp | 47,512 | 22.4 |
-| **3-Seed Mean ± SD** | 5,657.7 | 5,329.3 | **−5.80 ± 2.61%** | 9,063.1 | **7,790.2** | **−14.04 ± 1.97%** | **−8.24 ± 4.14 pp** | **−26.59%** | **−6.16%** | **+0.42 pp** | 21,819 | 125.7 |
-| **`info=1.0` Mean** | 5,661.6 | 5,364.0 | −5.25% | 9,112.9 | 7,883.6 | **−13.48%** | **−8.23 pp** | −26.64% | −4.88% | +0.44 pp | 26,620 | 132.9 |
+| **268** (`0.5`) | 20.2 | 18.8 | −6.90% | 32.0 | **27.1** | **−15.17%** | −8.27 pp | −26.50% | −8.72% | +0.39 pp | 12,217 | 111.3 |
+| **4711** (`1.0`) | 20.1 | 19.6 | −2.82% | 32.7 | **27.8** | **−15.19%** | −12.37 pp | −25.94% | −9.51% | +1.18 pp | 5,727 | **243.4** |
+| **9261** (`1.0`) | 20.2 | 18.7 | −7.68% | 32.3 | **28.5** | **−11.77%** | −4.09 pp | −27.34% | −0.24% | −0.30 pp | 47,512 | 22.4 |
+| **3-Seed Mean ± SD** | 20.2 | 19.0 | **−5.80 ± 2.61%** | 32.3 | **27.8** | **−14.04 ± 1.97%** | **−8.24 ± 4.14 pp** | **−26.59%** | **−6.16%** | **+0.42 pp** | 21,819 | 125.7 |
+| **`info=1.0` Mean** | 20.2 | 19.1 | −5.25% | 32.5 | 28.1 | **−13.48%** | **−8.23 pp** | −26.64% | −4.88% | +0.44 pp | 26,620 | 132.9 |
+
+*(Aggregate system totals in `person-h/day` are preserved verbatim in [`data/table1_2x2_windows.csv`](data/table1_2x2_windows.csv): 3-seed mean `Native 5,657.7 → 5,329.3 h/d`, `LLM 9,063.1 → 7,790.2 h/d`.)*
 
 ### Key Mechanism Findings
 
